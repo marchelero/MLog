@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 
+for (const k of ['NODE_OPTIONS','CONSOLE_LENS','CONSOLE_LENS_PROJECT','CONSOLE_LENS_TOOL','CONSOLE_LENS_NETWORK','CONSOLE_LENS_LOGPOINTS','CONSOLE_LENS_CDP','CONSOLE_LENS_BROWSER','CONSOLE_LENS_CONFIG','CONSOLE_LENS_REQUESTS','CONSOLE_LENS_DB']) delete process.env[k];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-test-'));
 const sample = path.join(root, 'examples', 'sample-app', 'app.js');
@@ -115,11 +116,17 @@ const netScript = path.join(netHome, 'net-app.js');
 fs.writeFileSync(
   netScript,
   `const http = require('http');
-const server = http.createServer((req, res) => res.end('ok'));
+const server = http.createServer((req, res) => {
+  let b = '';
+  req.on('data', (c) => { b += c; });
+  req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ ok: true, echo: b })); });
+});
 server.listen(0, async () => {
   const port = server.address().port;
+  await fetch('http://127.0.0.1:' + port + '/hello?x=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'ana' }) });
   await fetch('http://127.0.0.1:' + port + '/hello?x=1');
-  await new Promise((resolve) => http.get('http://127.0.0.1:' + port + '/get', (res) => { res.resume(); res.on('end', resolve); }));
+  await new Promise((resolve) => http.get('http://127.0.0.1:' + port + '/get?q=2', (res) => { res.resume(); res.on('end', resolve); }));
+  await new Promise((r) => setTimeout(r, 150));
   server.close();
 });`
 );
@@ -131,8 +138,17 @@ const netEntries = fs
   .trim()
   .split('\n')
   .map((l) => JSON.parse(l));
-assert.ok(netEntries.some((e) => e.category === 'network' && e.network.url.endsWith('/hello?x=1') && e.network.status === 200), 'fetch logged');
-assert.ok(netEntries.some((e) => e.category === 'network' && e.network.url.endsWith('/get') && e.network.status === 200), 'http.get logged');
+const fetchNet = netEntries.find((e) => e.category === 'network' && e.network.url.endsWith('/hello?x=1') && e.network.method === 'POST');
+assert.ok(fetchNet && fetchNet.network.status === 200, 'fetch POST logged');
+assert.ok(fetchNet.network.requestBody && fetchNet.network.requestBody.includes('"name":"ana"'), 'fetch requestBody captured: ' + JSON.stringify(fetchNet.network));
+assert.ok(fetchNet.network.responseBody && fetchNet.network.responseBody.includes('"ok":true'), 'fetch responseBody captured: ' + JSON.stringify(fetchNet.network));
+assert.ok(fetchNet.network.requestHeaders && fetchNet.network.requestHeaders['content-type'] === 'application/json', 'fetch requestHeaders captured');
+assert.ok(fetchNet.network.responseHeaders && String(fetchNet.network.responseHeaders['content-type']).includes('application/json'), 'fetch responseHeaders captured');
+assert.ok(fetchNet.network.statusText, 'fetch statusText captured');
+const httpNet = netEntries.find((e) => e.category === 'network' && e.network.url.endsWith('/get?q=2') && e.network.status === 200);
+assert.ok(httpNet, 'http.get logged');
+assert.ok(httpNet.network.responseBody && httpNet.network.responseBody.includes('"ok":true'), 'http responseBody captured: ' + JSON.stringify(httpNet.network));
+assert.ok(httpNet.network.responseHeaders && String(httpNet.network.responseHeaders['content-type']).includes('application/json'), 'http responseHeaders captured');
 console.log('PASS network logging:', netEntries.filter((e) => e.category === 'network').length, 'requests');
 fs.rmSync(netHome, { recursive: true, force: true });
 

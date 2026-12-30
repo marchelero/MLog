@@ -189,6 +189,17 @@ export class LogStore implements vscode.Disposable {
         e.column = mapped.column;
         e.sourceMapped = true;
       }
+      // Map stack frames pointing to local files (browser stacks served from /src, /@fs, etc.)
+      if (e.stack) {
+        e.stack = e.stack.replace(/(?:file:\/\/)?(\/[^\s()]+?):(\d+):(\d+)/g, (m, file, line, col) => {
+          try {
+            if (!fs.existsSync(file)) return m;
+            const mp = mapPosition(file, Number(line), Number(col));
+            if (mp && mp.mapped) return mp.file + ':' + mp.line + ':' + mp.column;
+          } catch {}
+          return m;
+        });
+      }
     } catch {}
   }
 

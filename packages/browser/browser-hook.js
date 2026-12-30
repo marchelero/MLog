@@ -386,12 +386,34 @@
   }
 
   // ---- errors ----
+  function domSnapshot() {
+    try {
+      if (typeof document !== 'undefined' && document.documentElement) {
+        return truncate(String(document.documentElement.outerHTML || ''), 20000);
+      }
+      if (typeof document !== 'undefined' && document.body) return truncate(String(document.body.innerHTML || ''), 20000);
+    } catch (e) {}
+    return '';
+  }
+  function componentStackOf(err) {
+    try {
+      if (err && err.componentStack) return truncate(String(err.componentStack), 6000);
+      if (err && err.error && err.error.componentStack) return truncate(String(err.error.componentStack), 6000);
+    } catch (e) {}
+    return '';
+  }
   window.addEventListener('error', function (ev) {
     try {
       var err = ev.error;
       var e = makeEntry('error', [err || ev.message || 'Error'], { kind: 'error', origin: 'window.error' });
       if (err && err.stack) e.stack = truncate(String(err.stack), 6000);
       e.text = truncate((err && (err.name + ': ' + err.message)) || String(ev.message || 'Error'), 4000);
+      try {
+        var cs = componentStackOf(err) || componentStackOf(ev);
+        if (cs) e.componentStack = cs;
+        var snap = domSnapshot();
+        if (snap) e.snapshot = snap;
+      } catch (x2) {}
       enqueue(e);
     } catch (x) {}
   });
@@ -401,6 +423,12 @@
       var e = makeEntry('error', [reason], { kind: 'error', origin: 'unhandledrejection' });
       if (reason && reason.stack) e.stack = truncate(String(reason.stack), 6000);
       e.text = truncate((reason && (reason.name ? reason.name + ': ' + reason.message : String(reason))) || 'Unhandled rejection', 4000);
+      try {
+        var cs2 = componentStackOf(reason) || componentStackOf(ev);
+        if (cs2) e.componentStack = cs2;
+        var snap2 = domSnapshot();
+        if (snap2) e.snapshot = snap2;
+      } catch (x3) {}
       enqueue(e);
     } catch (x) {}
   });
@@ -427,12 +455,24 @@
         else if (input && input.url) url = input.url;
       } catch (e) {}
       var requestBody = truncBody(init && init.body);
+      var requestHeaders;
+      try {
+        var hsrc = (init && init.headers) || (input && typeof input === 'object' && input.headers) || null;
+        if (hsrc) {
+          requestHeaders = {};
+          if (typeof hsrc.forEach === 'function') hsrc.forEach(function (v, k) { requestHeaders[k] = String(v); });
+          else if (Array.isArray(hsrc)) hsrc.forEach(function (p) { if (p && p.length > 1) requestHeaders[p[0]] = String(p[1]); });
+          else if (typeof hsrc === 'object') Object.keys(hsrc).forEach(function (k) { requestHeaders[k] = String(hsrc[k]); });
+        }
+      } catch (e) {}
       var cs = callsite(true);
       var start = performance.now();
       var p = origFetch.apply(this, arguments);
       p.then(function (res) {
         var ms = Number((performance.now() - start).toFixed(1));
         var status = res && res.status;
+        var responseHeaders;
+        try { if (res && res.headers && typeof res.headers.forEach === 'function') { responseHeaders = {}; res.headers.forEach(function (v, k) { responseHeaders[k] = String(v); }); } } catch (e) {}
         var base = {
           kind: 'log',
           level: status >= 400 ? 'error' : 'info',
@@ -443,7 +483,7 @@
           line: cs.line,
           column: cs.column,
           tool: 'browser',
-          network: { method: method, url: url, status: status, durationMs: ms, requestBody: requestBody }
+          network: { method: method, url: url, status: status, statusText: (res && res.statusText) || undefined, durationMs: ms, requestBody: requestBody, requestHeaders: requestHeaders, responseHeaders: responseHeaders }
         };
         try {
           if (res && typeof res.clone === 'function') {
@@ -460,7 +500,7 @@
           text: 'HTTP ' + method + ' ' + url + ' failed after ' + ms + 'ms: ' + (err && err.message ? err.message : String(err)),
           args: [String(err && err.message ? err.message : err)],
           fileUrl: cs.url, line: cs.line, column: cs.column, tool: 'browser',
-          network: { method: method, url: url, durationMs: ms, error: String(err && err.message ? err.message : err), requestBody: requestBody }
+          network: { method: method, url: url, durationMs: ms, error: String(err && err.message ? err.message : err), errorName: err && err.name ? String(err.name) : undefined, requestBody: requestBody, requestHeaders: requestHeaders }
         });
       });
       return p;
@@ -468,10 +508,16 @@
   }
 
   // ---- XMLHttpRequest ----
+  var origXhrSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.open = function (method, url) {
     this.__cl_method = String(method || 'GET').toUpperCase();
     this.__cl_url = String(url || '');
+    this.__cl_reqHeaders = {};
     return origXhrOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+    try { if (this.__cl_reqHeaders) this.__cl_reqHeaders[String(name)] = String(value); } catch (e) {}
+    return origXhrSetHeader.apply(this, arguments);
   };
   XMLHttpRequest.prototype.send = function (body) {
     var xhr = this;
@@ -485,6 +531,17 @@
         var ms = Number((performance.now() - start).toFixed(1));
         var status = xhr.status;
         var responseBody;
+        var responseHeaders;
+        try {
+          var rawHeaders = xhr.getAllResponseHeaders ? xhr.getAllResponseHeaders() : '';
+          if (rawHeaders) {
+            responseHeaders = {};
+            rawHeaders.trim().split(/[\r\n]+/).forEach(function (line) {
+              var idx = line.indexOf(':');
+              if (idx > 0) responseHeaders[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+            });
+          }
+        } catch (e) {}
         try {
           if (!xhr.responseType || xhr.responseType === 'text') responseBody = truncate(xhr.responseText || '', 4000);
           else if (xhr.responseType === 'json') responseBody = truncate(JSON.stringify(xhr.response), 4000);
@@ -494,7 +551,7 @@
           text: 'HTTP ' + method + ' ' + url + ' ' + status + ' ' + ms + 'ms',
           args: ['HTTP ' + method + ' ' + url + ' ' + status + ' ' + ms + 'ms'],
           fileUrl: cs.url, line: cs.line, column: cs.column, tool: 'browser',
-          network: { method: method, url: url, status: status, durationMs: ms, requestBody: requestBody, responseBody: responseBody }
+          network: { method: method, url: url, status: status, statusText: xhr.statusText || undefined, durationMs: ms, requestBody: requestBody, requestHeaders: (xhr.__cl_reqHeaders && Object.keys(xhr.__cl_reqHeaders).length ? xhr.__cl_reqHeaders : undefined), responseBody: responseBody, responseHeaders: responseHeaders }
         });
       });
     } catch (e) {}

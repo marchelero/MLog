@@ -11,6 +11,7 @@ import { createRequire } from 'module';
 import { buildSync } from 'esbuild';
 
 const require = createRequire(import.meta.url);
+for (const k of ['NODE_OPTIONS','CONSOLE_LENS','CONSOLE_LENS_PROJECT','CONSOLE_LENS_TOOL','CONSOLE_LENS_NETWORK','CONSOLE_LENS_LOGPOINTS','CONSOLE_LENS_CDP','CONSOLE_LENS_BROWSER','CONSOLE_LENS_CONFIG','CONSOLE_LENS_REQUESTS','CONSOLE_LENS_DB']) delete process.env[k];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hook = path.join(root, 'packages/runtime/hook.cjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-features-'));

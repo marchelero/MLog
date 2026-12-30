@@ -224,6 +224,8 @@ export class LogViewerPanel {
   .wf-bar { height: 12px; background: var(--cl-log, #4FC3F7); border-radius: 3px; min-width: 2px; }
   .wf-bar.err { background: var(--vscode-editorError-foreground, #f14c4c); }
   .wf-ms { text-align: right; opacity: .8; }
+  .net-label { font-size: .82em; color: var(--cl-log, #4FC3F7); margin-top: 5px; opacity: .9; }
+  .net-error { color: var(--vscode-editorError-foreground, #f14c4c); margin-top: 4px; font-family: var(--vscode-editor-font-family); white-space: pre-wrap; }
   .map-head { display: grid; grid-template-columns: minmax(0, 1fr) 60px 60px 90px; gap: 8px; padding: 4px 12px; font-size: .8em; text-transform: uppercase; opacity: .65; border-bottom: 1px solid var(--vscode-panel-border, #4444); }
   .map-head .num { text-align: right; }
   .help { padding: 10px 12px; background: var(--vscode-textCodeBlock-background, #8881); border-bottom: 1px solid var(--vscode-panel-border, #4444); font-size: .92em; }
@@ -254,6 +256,12 @@ export class LogViewerPanel {
     <option value="list">lista</option>
     <option value="map">mapa</option>
     <option value="waterfall">waterfall</option>
+  </select>
+  <select id="pageLimit" title="Máximo de entradas renderizadas (las más recientes)">
+    <option value="300">300</option>
+    <option value="500">500</option>
+    <option value="1000">1000</option>
+    <option value="0">Todas</option>
   </select>
   <select id="timeMode" title="Formato de fecha/hora">
     <option value="time">Hora</option>
@@ -288,7 +296,7 @@ export class LogViewerPanel {
 (function () {
   const vscode = acquireVsCodeApi();
   const HL_COLORS = ['#e06c75', '#61afef', '#98c379', '#e5c07b', '#c678dd', '#56b6c2', '#d19a66', '#abb2bf'];
-  const state = { entries: [], level: 'all', search: '', fileFilter: '', lineMin: null, lineMax: null, session: 'all', lastRun: false, viewMode: 'list', stacks: false, autoScroll: true, tree: true, group: false, timeMode: 'time', highlights: [], selected: new Set(), logColor: '#4FC3F7', recentWindowMs: 180000, dimOldLogs: true, pendingRevealTs: null, focusTs: null, requestFilter: '', dedupe: true, replayOn: false, replayTimer: null, replayIdx: 0 };
+  const state = { entries: [], level: 'all', search: '', fileFilter: '', lineMin: null, lineMax: null, session: 'all', lastRun: false, viewMode: 'list', stacks: false, autoScroll: true, tree: true, group: false, timeMode: 'time', highlights: [], selected: new Set(), logColor: '#4FC3F7', recentWindowMs: 180000, dimOldLogs: true, pendingRevealTs: null, focusTs: null, requestFilter: '', dedupe: true, replayOn: false, replayTimer: null, replayIdx: 0, pageLimit: 300 };
   const $ = (id) => document.getElementById(id);
   const list = $('list');
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -427,6 +435,12 @@ export class LogViewerPanel {
     return v;
   }
   function prettyJson(e) {
+    if (Object.prototype.hasOwnProperty.call(e, '__prettyJson')) return e.__prettyJson;
+    const val = prettyJsonRaw(e);
+    try { Object.defineProperty(e, '__prettyJson', { value: val, enumerable: false }); } catch (err) { e.__prettyJson = val; }
+    return val;
+  }
+  function prettyJsonRaw(e) {
     try {
       let val;
       if (Array.isArray(e.args) && e.args.length) {
@@ -501,6 +515,35 @@ export class LogViewerPanel {
     }
     return out;
   }
+  function bodyPretty(v) {
+    if (v === undefined || v === null || v === '') return null;
+    if (typeof v === 'string') {
+      try { return { text: JSON.stringify(JSON.parse(v), null, 2), lang: 'json' }; } catch (err) { return { text: v, lang: 'text' }; }
+    }
+    try { return { text: JSON.stringify(v, null, 2), lang: 'json' }; } catch (err) { return { text: String(v), lang: 'text' }; }
+  }
+  function addNetDetails(main, e) {
+    const n = e.network || {};
+    if (!n.method && !n.url && !n.error) return;
+    const det = document.createElement('details'); det.className = 'json-box net-box'; det.open = true;
+    const sum = document.createElement('summary');
+    const proto = n.protocol ? String(n.protocol).toUpperCase() + ' ' : '';
+    sum.textContent = '📡 Endpoint: ' + proto + (n.method || 'HTTP') + ' ' + (n.url || '') + (n.error ? ' ERROR' : n.status != null ? ' ' + n.status : '') + (n.durationMs != null ? ' ' + n.durationMs + 'ms' : '');
+    det.appendChild(sum);
+    const add = (label, val, langHint) => {
+      if (val === undefined || val === null || val === '') return;
+      const b = bodyPretty(val); if (!b) return;
+      const cap = document.createElement('div'); cap.className = 'net-label'; cap.textContent = label; det.appendChild(cap);
+      const pre = document.createElement('pre'); pre.className = 'json-pretty'; pre.textContent = b.text; det.appendChild(pre);
+    };
+    if (n.status != null || n.statusText) { const st = document.createElement('div'); st.className = 'net-label'; st.textContent = 'Respuesta: HTTP ' + (n.status != null ? n.status : '') + (n.statusText ? ' ' + n.statusText : '') + (n.durationMs != null ? ' · ' + n.durationMs + 'ms' : ''); det.appendChild(st); }
+    if (n.error) { const err = document.createElement('div'); err.className = 'net-error'; err.textContent = 'Error: ' + n.error + (n.errorCode ? ' (' + n.errorCode + ')' : ''); det.appendChild(err); }
+    add('Enviado · headers', n.requestHeaders);
+    add('Enviado · body', n.requestBody);
+    add('Recibido · headers', n.responseHeaders);
+    add('Recibido · body', n.responseBody);
+    main.appendChild(det);
+  }
   function buildRow(e, oldest, prev) {
     const row = document.createElement('div');
     const tsList = Array.isArray(e._tsList) ? e._tsList : [e.ts];
@@ -519,7 +562,7 @@ export class LogViewerPanel {
       e.__selected = cb.checked; updateCompareBar();
     });
     const time = document.createElement('div'); time.className = 'time'; time.textContent = fmtTime(e.ts, oldest, prev);
-    const lvl = document.createElement('div'); lvl.className = 'lvl ' + esc(e.level); lvl.textContent = (e.logpoint ? e.logpoint.type + 'pt' : (e.category === 'network' ? 'net' : e.category === 'request' ? 'http' : e.level)) + ((e._count || 1) > 1 ? ' ×' + e._count : ''); if ((e._count || 1) > 1) lvl.title = 'Repetido ' + e._count + ' veces (última: ' + fmtTime(e._lastTs) + ')';
+    const lvl = document.createElement('div'); lvl.className = 'lvl ' + esc(e.level); lvl.textContent = (e.logpoint ? e.logpoint.type + 'pt' : (e.category === 'network' ? '📡 net' : e.category === 'request' ? 'http' : e.level)) + ((e._count || 1) > 1 ? ' ×' + e._count : ''); if ((e._count || 1) > 1) lvl.title = 'Repetido ' + e._count + ' veces (última: ' + fmtTime(e._lastTs) + ')';
     const main = document.createElement('div'); main.className = 'main';
     const text = document.createElement('div'); text.className = 'text'; text.textContent = e.text || e.message || '';
     main.appendChild(text);
@@ -528,12 +571,25 @@ export class LogViewerPanel {
       e.args.forEach((a, i) => { if (isComplex(a)) tr.appendChild(treeNode(a, 'arg[' + i + ']', 0)); });
       main.appendChild(tr);
     }
+    if (e.category === 'network' || e.network) addNetDetails(main, e);
     const pretty = prettyJson(e);
     if (pretty) {
       const det = document.createElement('details'); det.className = 'json-box';
       const sum = document.createElement('summary'); sum.textContent = 'JSON formateado';
       const pre = document.createElement('pre'); pre.className = 'json-pretty'; pre.textContent = pretty;
       det.appendChild(sum); det.appendChild(pre); main.appendChild(det);
+    }
+    if (e.componentStack) {
+      const det = document.createElement('details'); det.className = 'json-box';
+      const sum = document.createElement('summary'); sum.textContent = 'React component stack';
+      det.appendChild(sum);
+      const pre = document.createElement('pre'); pre.className = 'stack'; pre.textContent = e.componentStack; det.appendChild(pre); main.appendChild(det);
+    }
+    if (e.snapshot) {
+      const det = document.createElement('details'); det.className = 'json-box';
+      const sum = document.createElement('summary'); sum.textContent = 'Snapshot DOM (HTML)';
+      det.appendChild(sum);
+      const pre = document.createElement('pre'); pre.className = 'json-pretty'; pre.style.whiteSpace = 'pre-wrap'; pre.textContent = e.snapshot; det.appendChild(pre); main.appendChild(det);
     }
     if (e.file) {
       const meta = document.createElement('div'); meta.className = 'meta';
@@ -579,6 +635,11 @@ export class LogViewerPanel {
     row._entry = e;
     return row;
   }
+  let filterTimer = null;
+  function scheduleRender() {
+    if (filterTimer) return;
+    filterTimer = setTimeout(function () { filterTimer = null; render(); }, 120);
+  }
   function updateCompareBar() {
     const chosen = state.entries.filter((e) => state.selected.has(e.ts + '|' + (e.file || '') + '|' + (e.line || '') + '|' + (e.text || '')));
     const bar = $('compareBar');
@@ -593,7 +654,9 @@ export class LogViewerPanel {
       items = items.slice(0, Math.max(0, state.replayIdx + 1));
     }
     if (state.dedupe) items = dedupeItems(items);
-    $('count').textContent = (state.replayOn ? items.length + '/' + totalFiltered : items.length + ' / ' + state.entries.length) + ' entradas';
+    const totalDeduped = items.length;
+    if (state.pageLimit > 0 && items.length > state.pageLimit) items = items.slice(-state.pageLimit);
+    $('count').textContent = (state.replayOn ? items.length + '/' + totalFiltered : items.length + ' / ' + state.entries.length) + (items.length < totalDeduped ? ' (' + items.length + ' de ' + totalDeduped + ')' : '') + ' entradas';
     if (!items.length) { list.innerHTML = '<div class="empty">Sin entradas. Ejecuta tu app Node en una terminal integrada, revisa la Ayuda o ajusta los filtros.</div>'; return; }
     const frag = document.createDocumentFragment();
     if (state.viewMode === 'map') {
@@ -653,13 +716,14 @@ export class LogViewerPanel {
     }
   });
   $('level').addEventListener('change', (ev) => { state.level = ev.target.value; render(); });
-  $('search').addEventListener('input', (ev) => { state.search = ev.target.value; render(); });
-  $('fileFilter').addEventListener('input', (ev) => { state.fileFilter = ev.target.value; render(); });
-  $('lineMin').addEventListener('input', (ev) => { state.lineMin = ev.target.value === '' ? null : Number(ev.target.value); render(); });
-  $('lineMax').addEventListener('input', (ev) => { state.lineMax = ev.target.value === '' ? null : Number(ev.target.value); render(); });
+  $('search').addEventListener('input', (ev) => { state.search = ev.target.value; scheduleRender(); });
+  $('fileFilter').addEventListener('input', (ev) => { state.fileFilter = ev.target.value; scheduleRender(); });
+  $('lineMin').addEventListener('input', (ev) => { state.lineMin = ev.target.value === '' ? null : Number(ev.target.value); scheduleRender(); });
+  $('lineMax').addEventListener('input', (ev) => { state.lineMax = ev.target.value === '' ? null : Number(ev.target.value); scheduleRender(); });
   $('session').addEventListener('change', (ev) => { state.session = ev.target.value; render(); });
   $('lastRun').addEventListener('change', (ev) => { state.lastRun = !!ev.target.checked; render(); });
   $('viewMode').addEventListener('change', (ev) => { state.viewMode = ev.target.value; render(); });
+  const pl = $('pageLimit'); if (pl) pl.addEventListener('change', (ev) => { state.pageLimit = Math.max(0, Number(ev.target.value) || 0); render(); });
   $('exportBtn').addEventListener('click', () => vscode.postMessage({ type: 'export' }));
   $('timeMode').addEventListener('change', (ev) => { state.timeMode = ev.target.value; render(); });
   $('tree').addEventListener('change', (ev) => { state.tree = !!ev.target.checked; render(); });

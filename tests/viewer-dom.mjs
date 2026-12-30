@@ -41,7 +41,16 @@ const entries = [
     file: path.join(projectDir, 'app.js'), line: 3, column: 1
   },
   {
-    v: 1, ts: now + 2, project: projectDir, pid: 222, sessionId: 'new1', kind: 'error', level: 'error',
+    v: 1, ts: now + 2, project: projectDir, pid: 222, sessionId: 'new1', kind: 'log', level: 'info', category: 'network',
+    text: 'HTTP POST http://api.local/users 201 42.5ms',
+    args: ['HTTP POST http://api.local/users 201 42.5ms'],
+    network: { method: 'POST', url: 'http://api.local/users', status: 201, statusText: 'Created', durationMs: 42.5,
+      requestHeaders: { 'content-type': 'application/json' }, requestBody: '{"name":"ana"}',
+      responseHeaders: { 'content-type': 'application/json' }, responseBody: '{"id":7,"ok":true}' },
+    file: path.join(projectDir, 'app.js'), line: 5, column: 1
+  },
+  {
+    v: 1, ts: now + 3, project: projectDir, pid: 222, sessionId: 'new1', kind: 'error', level: 'error',
     text: 'Error: boom', message: 'Error: boom', stack: 'Error: boom\\n    at app.js:3:1',
     args: [{ t: 'error', name: 'Error', message: 'boom', stack: 'Error: boom' }],
     file: path.join(projectDir, 'app.js'), line: 4, column: 1
@@ -77,7 +86,7 @@ const panel = {
 const pendingWebviewMessages = [];
 const capturedDecorations = [];
 const editor = {
-  document: { uri: { scheme: 'file', fsPath: path.join(projectDir, 'app.js') }, lineCount: 4, lineAt: (i) => ({ text: ['console.log("log viejo");', 'console.log("Post #1 recibido:", post);', 'console.log("Hola", "mundo", { n: 1 });', 'console.error(new Error("boom"));'][i] || '' }) },
+  document: { uri: { scheme: 'file', fsPath: path.join(projectDir, 'app.js') }, lineCount: 5, lineAt: (i) => ({ text: ['console.log("log viejo");', 'console.log("Post #1 recibido:", post);', 'console.log("Hola", "mundo", { n: 1 });', 'console.error(new Error("boom"));', 'fetch("/users", { method: "POST" });'][i] || '' }) },
   setDecorations(type, opts) { capturedDecorations.push({ type, opts }); }
 };
 const configValues = {
@@ -184,11 +193,16 @@ try {
   const doc = dom.window.document;
   const rows = doc.querySelectorAll('#list .row');
   if (jsErrors.length) throw new Error('viewer JS errors: ' + jsErrors.join('; '));
-  assert.ok(rows.length >= 4, 'all entries rendered, got ' + rows.length);
+  assert.ok(rows.length >= 5, 'all entries rendered, got ' + rows.length);
   const recentLog = doc.querySelector('#list .row.recent-log');
   assert.ok(recentLog, 'recent log row has recent-log class');
   const oldRow = doc.querySelector('#list .row.old');
   assert.ok(oldRow && oldRow.textContent.includes('log viejo'), 'old entry dimmed');
+  const netBox = doc.querySelector('#list .net-box');
+  assert.ok(netBox && netBox.textContent.includes('📡 Endpoint: POST http://api.local/users 201'), 'viewer network endpoint details present');
+  assert.ok(netBox.textContent.includes('"name": "ana"') && netBox.textContent.includes('"id": 7'), 'viewer shows request/response bodies');
+  const lvlNet = doc.querySelector('#list .lvl');
+  assert.ok(Array.from(doc.querySelectorAll('#list .lvl')).some((el) => el.textContent.includes('📡 net')), 'viewer antenna icon on network level');
   const jsonPre = doc.querySelector('#list .json-box pre.json-pretty');
   assert.ok(jsonPre && jsonPre.textContent.includes('"userId": 1'), 'formatted JSON block present: ' + (jsonPre && jsonPre.textContent.slice(0, 120)));
   assert.ok(jsonPre.textContent.includes('\n  "id": 1'), 'JSON pretty indented');
@@ -200,6 +214,10 @@ try {
   assert.ok(hoverJson, 'hover includes JSON for object log; hovers=' + JSON.stringify(hovers).slice(0, 400));
   assert.ok(hoverJson.includes('```json'), 'hover JSON uses colored json code block: ' + hoverJson.slice(0, 300));
   assert.ok(hoverJson.includes('color:#4FC3F7'), 'hover log text celeste');
+  const netHover = hovers.find((h) => h.includes('📡') && h.includes('api.local') && h.includes('Request body'));
+  assert.ok(netHover && netHover.includes('Created') && netHover.includes('"id": 7'), 'network hover shows status/body: ' + JSON.stringify(hovers).slice(0, 700));
+  const inlineTexts = allOpts.filter((o) => o.renderOptions && o.renderOptions.after).map((o) => String(o.renderOptions.after.contentText || ''));
+  assert.ok(inlineTexts.some((t) => t.includes('📡') && t.includes('POST') && t.includes('201')), 'inline antenna icon + endpoint: ' + JSON.stringify(inlineTexts));
   const inlineColors = allOpts.filter((o) => o.renderOptions && o.renderOptions.after).map((o) => o.renderOptions.after.color);
   assert.ok(inlineColors.some((c) => String(c).startsWith('#4FC3F7')), 'recent inline decoration celeste: ' + JSON.stringify(inlineColors));
   assert.ok(hoverJson.split('\n').length >= 4, 'hover JSON multiline');

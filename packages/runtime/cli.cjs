@@ -94,6 +94,80 @@ if (argv[0] === 'tail') {
   }
 }
 
+if (argv[0] === 'install' || argv[0] === 'update' || argv[0] === 'uninstall') {
+  const { spawnSync } = require('child_process');
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const home = process.env.MLOG_HOME || process.env.CONSOLE_LENS_HOME || path.join(osx.homedir(), '.console-lens');
+  const binDir = path.join(home, 'bin');
+  const opts = { vsix: '', editor: 'code', force: false };
+  for (let i = 1; i < argv.length; i++) {
+    if (argv[i] === '--vsix' && argv[i + 1]) opts.vsix = path.resolve(argv[++i]);
+    else if (argv[i] === '--editor' && argv[i + 1]) opts.editor = argv[++i];
+  }
+  const wrappers = ['mlog', 'mlog-run', 'console-lens', 'console-lens-run'];
+  if (argv[0] === 'install') {
+    fsx.mkdirSync(binDir, { recursive: true, mode: 0o700 });
+    const cliTarget = path.join(binDir, 'cli.cjs');
+    const hookTarget = path.join(binDir, 'hook.cjs');
+    const runtimeDir = path.join(repoRoot, 'packages', 'runtime');
+    fsx.copyFileSync(path.join(runtimeDir, 'cli.cjs'), cliTarget);
+    fsx.copyFileSync(path.join(runtimeDir, 'hook.cjs'), hookTarget);
+    try { fsx.chmodSync(binDir, 0o700); fsx.chmodSync(cliTarget, 0o700); fsx.chmodSync(hookTarget, 0o600); } catch (_) {}
+    const script = '#!/bin/sh\nexec node "' + cliTarget.replace(/"/g, '\\"') + '" "$@"\n';
+    for (const w of wrappers) {
+      const f = path.join(binDir, w);
+      fsx.writeFileSync(f, script);
+      try { fsx.chmodSync(f, 0o755); } catch (_) {}
+    }
+    let vsix = opts.vsix;
+    if (!vsix) {
+      const dist = path.join(repoRoot, 'dist');
+      if (fsx.existsSync(dist)) {
+        const files = fsx.readdirSync(dist).filter((f) => f.endsWith('.vsix')).sort();
+        if (files.length) vsix = path.join(dist, files[files.length - 1]);
+      }
+    }
+    let installed = false;
+    if (vsix && fsx.existsSync(vsix)) {
+      const r = spawnSync(opts.editor, ['--install-extension', vsix, '--force'], { stdio: 'inherit' });
+      installed = r.status === 0;
+    }
+    process.stdout.write(`MLog bin instalado en ${binDir} (${wrappers.join(', ')})\n`);
+    if (installed) process.stdout.write(`Extensión instalada con ${opts.editor}: ${vsix}\n`);
+    else process.stdout.write('Extensión no instalada automáticamente. Usa: code --install-extension dist/mlog-*.vsix\nAgrega ' + binDir + ' a tu PATH.\n');
+    process.exit(installed || !vsix ? 0 : 1);
+  }
+  if (argv[0] === 'update') {
+    if (!fsx.existsSync(path.join(repoRoot, '.git'))) {
+      process.stderr.write('MLog update: no se encontró repositorio git en ' + repoRoot + '\n');
+      process.exit(2);
+    }
+    let r = spawnSync('git', ['-C', repoRoot, 'pull', '--ff-only'], { stdio: 'inherit' });
+    if (r.status !== 0) process.exit(r.status || 1);
+    r = spawnSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: repoRoot, stdio: 'inherit' });
+    if (r.status !== 0) process.exit(r.status || 1);
+    r = spawnSync('npm', ['run', 'package'], { cwd: repoRoot, stdio: 'inherit' });
+    if (r.status !== 0) process.exit(r.status || 1);
+    const dist = path.join(repoRoot, 'dist');
+    const files = fsx.existsSync(dist) ? fsx.readdirSync(dist).filter((f) => f.endsWith('.vsix')).sort() : [];
+    const vsix = files.length ? path.join(dist, files[files.length - 1]) : '';
+    if (vsix) spawnSync(opts.editor, ['--install-extension', vsix, '--force'], { stdio: 'inherit' });
+    process.stdout.write('MLog actualizado.\n');
+    process.exit(0);
+  }
+  if (argv[0] === 'uninstall') {
+    let removed = 0;
+    for (const w of [...wrappers, 'cli.cjs', 'hook.cjs']) {
+      try { fsx.unlinkSync(path.join(binDir, w)); removed++; } catch (_) {}
+    }
+    if (argv.includes('--extension')) {
+      spawnSync(opts.editor, ['--uninstall-extension', 'local.mlog'], { stdio: 'inherit' });
+    }
+    process.stdout.write(`MLog: ${removed} archivo(s) de CLI eliminados de ${binDir}. Logs conservados en ${home}.${argv.includes('--extension') ? ' Extensión desinstalada.' : ' Usa --extension para desinstalar la extensión.'}\n`);
+    process.exit(0);
+  }
+}
+
 if (argv[0] === 'check') {
   const crypto = require('crypto');
   const home = process.env.CONSOLE_LENS_HOME || path.join(osx.homedir(), '.console-lens');
@@ -211,9 +285,15 @@ if (!args.length) {
   process.exit(2);
 }
 
-const hook = path.join(__dirname, 'hook.cjs');
-if (!fs.existsSync(hook)) {
-  process.stderr.write('console-lens hook not found at ' + hook + '\n');
+const hookCandidates = [
+  path.join(__dirname, 'hook.cjs'),
+  path.join(__dirname, '..', 'hook.cjs'),
+  path.join(osx.homedir(), '.console-lens', 'hook.cjs'),
+  path.join(osx.homedir(), '.mlog', 'hook.cjs')
+];
+const hook = hookCandidates.find((p) => fs.existsSync(p));
+if (!hook) {
+  process.stderr.write('MLog hook not found. Looked in: ' + hookCandidates.join(', ') + '\n');
   process.exit(2);
 }
 

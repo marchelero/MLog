@@ -2,7 +2,7 @@
   "name": "mlog",
   "displayName": "MLog",
   "description": "MLog: runtime logs and errors inline in your editor. Clean-room alternative to Console Ninja.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -356,7 +356,7 @@
         },
         "consoleLens.cdpAutoDetect": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "description": "Detectar automáticamente Chrome/Edge con remote debugging para capturar consola y red del navegador (CDP)."
         },
         "consoleLens.cdpPort": {
@@ -383,11 +383,6 @@
           },
           "default": [],
           "description": "Hosts permitidos para CORS del colector del navegador (vacío = *)."
-        },
-        "consoleLens.autoLogReturns": {
-          "type": "boolean",
-          "default": false,
-          "description": "Reservado: incluir logs de retorno en auto-log (experimental)."
         },
         "vscodeBreakpointsAsLogpoints": {
           "type": "boolean",
@@ -612,7 +607,131 @@
         "description": "Consulta logs y errores de runtime capturados por MLog",
         "isSticky": true
       }
-    ]
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "consoleLens.installHook",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.goToLatestError",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.copyLineValue",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleAutoScroll",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleNetworkLogging",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleCoverage",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleFileCoverage",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleUncovered",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.clearCoverage",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleLogHighlight",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.clearLogHighlights",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleAutoShowOutput",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.configureCodeRunner",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.addAutoLog",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.removeAutoLog",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.removeLogpointById",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.toggleLogpoints",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.copyEntryValue",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.filterViewerByFile",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.openViewerAtEntry",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.exportLogs",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.copyShareSummary",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.openBrowserDebug",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.syncVscodeBreakpoints",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.copyEntryJson",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.exportHar",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.comparePreviousValue",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.selectProject",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.clearAllLogs",
+          "when": "false"
+        },
+        {
+          "command": "consoleLens.cdpStatus",
+          "when": "false"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "node ../../scripts/build.mjs"

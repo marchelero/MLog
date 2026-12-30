@@ -102,3 +102,12 @@ PASS extension activation (commands: 23, env: NODE_V8_COVERAGE, lmTools: 6)
 | ESM/Bun preload + reporters Jest/Vitest/Playwright | ✅ `hook.mjs`, setups |
 | Benchmark + CI workflow | ✅ `scripts/benchmark.mjs`, `.github/workflows/ci.yml` |
 | Pendientes menores | 🟡 snapshot DOM en errores browser, React component stack, virtualización real >1500 filas, captura instrumentada de Deno |
+
+## Ola de auditoría 0.2.0 (implementada)
+
+- Bugs: hook copiado por `installCli`, resolución de hook en CLI, helpers vitest/playwright, snapshot DOM y componentStack implementados.
+- Limpieza: setting muerto eliminado, comandos secundarios ocultos de la paleta, MCP legacy marcado como alias.
+- Rendimiento: hook lazy para CLIs globales, buffer de escritura, viewer con paginación/caché/debounce, decoraciones con debounce, CDP opt-in.
+- Seguridad: permisos 700/600, redacción de headers/URLs sensibles, CORS restringido, `browserUrlToLocal` confinado al proyecto.
+- CI/entrega: `typecheck` en CI, `npm ci`, tests unitarios, CLI `install/update/uninstall`, versión 0.2.0, README reestructurado + CHANGELOG.
+- Source maps en stacks de navegador.

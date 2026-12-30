@@ -12,7 +12,7 @@
 (function initConsoleLens() {
   if (globalThis.__console_lens_installed) return;
   globalThis.__console_lens_installed = true;
-  if (process.env.CONSOLE_LENS_DISABLED === '1') return;
+  if (process.env.MLOG_DISABLED === '1' || process.env.CONSOLE_LENS_DISABLED === '1') return;
 
   let fs, os, path, crypto, url;
   try {
@@ -25,14 +25,24 @@
     return;
   }
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
   const HOOK_FILE = __filename;
-  const HOME_DIR = process.env.CONSOLE_LENS_HOME || path.join(os.homedir(), '.console-lens');
-  const PROJECT = path.resolve(process.env.CONSOLE_LENS_PROJECT || process.cwd());
-  const TOOL = process.env.CONSOLE_LENS_TOOL || 'node';
+  const HOME_DIR = process.env.MLOG_HOME || process.env.CONSOLE_LENS_HOME || path.join(os.homedir(), '.console-lens');
+  const PROJECT = path.resolve(process.env.MLOG_PROJECT || process.env.CONSOLE_LENS_PROJECT || process.cwd());
+  const TOOL = process.env.MLOG_TOOL || process.env.CONSOLE_LENS_TOOL || 'node';
   const PROJECT_ID = crypto.createHash('sha1').update(PROJECT).digest('hex').slice(0, 16);
-  const LOG_FILE = process.env.CONSOLE_LENS_LOG || path.join(HOME_DIR, 'projects', PROJECT_ID + '.jsonl');
+  const LOG_FILE = process.env.MLOG_LOG || process.env.CONSOLE_LENS_LOG || path.join(HOME_DIR, 'projects', PROJECT_ID + '.jsonl');
   const REGISTER_FILE = path.join(HOME_DIR, 'hostRegister.json');
+  // Lazy activation: skip processes whose entry script lives outside the project.
+  try {
+    if (process.env.CONSOLE_LENS_LAZY !== '0') {
+      const entry = process.argv[1];
+      if (entry && path.isAbsolute(entry)) {
+        const rp = path.resolve(entry);
+        if (rp !== HOOK_FILE && rp.indexOf(PROJECT + path.sep) !== 0 && /node_modules|\.nvm|\.bun|\.deno|\.volta|\.fnm/.test(rp)) return;
+      }
+    }
+  } catch (_) {}
   const SESSION_ID = crypto.randomBytes(4).toString('hex');
   const START_TS = Date.now();
 
@@ -47,7 +57,8 @@
 
   const CONFIG = (function () {
     try {
-      if (process.env.CONSOLE_LENS_CONFIG) return JSON.parse(process.env.CONSOLE_LENS_CONFIG) || {};
+      const raw = process.env.MLOG_CONFIG || process.env.CONSOLE_LENS_CONFIG;
+      if (raw) return JSON.parse(raw) || {};
     } catch (_) {}
     return {};
   })();
@@ -105,7 +116,8 @@
 
   function ensureDir(dir) {
     try {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      try { fs.chmodSync(dir, 0o700); } catch (_) {}
     } catch (_) {}
   }
 
@@ -216,20 +228,35 @@
     return false;
   }
 
+  function insideProject(p) {
+    try {
+      const rp = path.resolve(p);
+      return rp === PROJECT || rp.indexOf(PROJECT + path.sep) === 0;
+    } catch (_) {
+      return false;
+    }
+  }
   function browserUrlToLocal(u) {
     if (!u || typeof u !== 'string') return null;
     try {
-      if (u.startsWith('file://')) return url.fileURLToPath(u.split('?')[0]);
-      const m = /^https?:\/\/[^/]+(\/[^?#]*)/.exec(u);
-      if (!m) return null;
-      let p = decodeURIComponent(m[1]);
-      if (p.startsWith('/@fs/')) {
-        p = p.slice(4);
-        if (p.startsWith('//')) p = p.slice(1);
-        return path.resolve(p);
+      let out = null;
+      if (u.startsWith('file://')) {
+        out = url.fileURLToPath(u.split('?')[0]);
+      } else {
+        const m = /^https?:\/\/[^/]+(\/[^?#]*)/.exec(u);
+        if (!m) return null;
+        let p = decodeURIComponent(m[1]);
+        if (p.startsWith('/@fs/')) {
+          p = p.slice(4);
+          if (p.startsWith('//')) p = p.slice(1);
+          out = path.resolve(p);
+        } else if (p.startsWith('/@id/') || p.startsWith('/_next/') || p.startsWith('/@vite/') || p.startsWith('/__')) {
+          return null;
+        } else {
+          out = path.resolve(PROJECT, '.' + p);
+        }
       }
-      if (p.startsWith('/@id/') || p.startsWith('/_next/') || p.startsWith('/@vite/') || p.startsWith('/__')) return null;
-      return path.resolve(PROJECT, '.' + p);
+      return insideProject(out) ? out : null;
     } catch (_) {
       return null;
     }
@@ -462,8 +489,9 @@
       });
       reg.updatedAt = now;
       const tmp = REGISTER_FILE + '.' + process.pid + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(reg, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify(reg, null, 2), { mode: 0o600 });
       fs.renameSync(tmp, REGISTER_FILE);
+      try { fs.chmodSync(REGISTER_FILE, 0o600); } catch (_) {}
       lastRegisterTs = now;
     } catch (_) {}
   }
@@ -478,6 +506,8 @@
         /((?:["']?)(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|authorization|access[_-]?token|refresh[_-]?token|cookie|set-cookie|session[_-]?id|client[_-]?secret)(?:["']?)\s*[:=]\s*["']?)([^\s"'`,;}\]]{2,})/gi,
         '$1[REDACTED]'
       );
+      out = out.replace(/\b((?:x-api-key|x-auth-token|proxy-authorization|x-access-token|x-session-id|x-csrf-token|x-xsrf-token|set-cookie|cookie|x-amz-security-token)\s*[:=]\s*["']?)([^\s"',;}\]]{2,})/gi, '$1[REDACTED]');
+      out = out.replace(/([?&](?:token|access_token|refresh_token|api_key|apikey|key|secret|password|pwd|auth|signature|sig|session|sessionid)=)[^&#\s"']+/gi, '$1[REDACTED]');
       if (REDACT_EMAILS) out = out.replace(/([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g, '$1***@$2');
       for (const rp of REDACT_PATTERNS) {
         try { out = out.replace(rp.re, rp.replacement); } catch (_) {}
@@ -493,7 +523,7 @@
     if (v && typeof v === 'object') {
       const out = {};
       for (const k of Object.keys(v)) {
-        if (REDACT_KEYS.has(String(k).toLowerCase()) || /^(authorization|password|passwd|pwd|secret|token|api[-_]?key|apikey|cookie|set-cookie|access[-_]?token|refresh[-_]?token|client[-_]?secret)$/i.test(k)) {
+        if (REDACT_KEYS.has(String(k).toLowerCase()) || /^(authorization|proxy-authorization|password|passwd|pwd|secret|token|api[-_]?key|apikey|x-api-key|x-auth-token|x-access-token|cookie|set-cookie|session[-_]?id|x-session-id|csrf|x-csrf-token|access[-_]?token|refresh[-_]?token|client[-_]?secret|x-amz-security-token)$/i.test(k)) {
           out[k] = '[REDACTED]';
         } else {
           out[k] = redactDeep(v[k], depth + 1);
@@ -606,6 +636,38 @@
     patchedEmit.__clPatched = true;
     proto.emit = patchedEmit;
   }
+  let writeQueue = [];
+  let flushTimer = null;
+  function flushQueue() {
+    if (!writeQueue.length) return;
+    const data = writeQueue.join('');
+    writeQueue = [];
+    try {
+      ensureDir(path.dirname(LOG_FILE));
+      fs.appendFileSync(LOG_FILE, data, { mode: 0o600 });
+      try { fs.chmodSync(LOG_FILE, 0o600); } catch (_) {}
+      writeCount += (data.match(/\n/g) || []).length;
+      if (writeCount % 100 < 10 || writeCount > 0 && writeCount % 100 === 0) {
+        try {
+          const st = fs.statSync(LOG_FILE);
+          if (st.size > MAX_LOG_BYTES) {
+            try { fs.unlinkSync(LOG_FILE + '.1'); } catch (_) {}
+            fs.renameSync(LOG_FILE, LOG_FILE + '.1');
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+  function scheduleFlush(immediate) {
+    if (immediate) {
+      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+      flushQueue();
+      return;
+    }
+    if (flushTimer) return;
+    flushTimer = setTimeout(function () { flushTimer = null; flushQueue(); }, 40);
+    if (flushTimer && typeof flushTimer.unref === 'function') flushTimer.unref();
+  }
   function writeEntry(entry) {
     if (busy) return;
     busy = true;
@@ -639,19 +701,8 @@
         full.threadId = threadInfo.threadId;
       }
       redactEntry(full);
-      fs.appendFileSync(LOG_FILE, safeStringify(full) + '\n');
-      writeCount++;
-      if (writeCount % 100 === 0) {
-        try {
-          const st = fs.statSync(LOG_FILE);
-          if (st.size > MAX_LOG_BYTES) {
-            try {
-              fs.unlinkSync(LOG_FILE + '.1');
-            } catch (_) {}
-            fs.renameSync(LOG_FILE, LOG_FILE + '.1');
-          }
-        } catch (_) {}
-      }
+      writeQueue.push(safeStringify(full) + '\n');
+      scheduleFlush(full.kind === 'error' || full.level === 'error');
       if (Date.now() - lastRegisterTs > 2000) register(true);
     } catch (_) {
     } finally {
@@ -942,11 +993,21 @@
       .filter(Boolean);
     function corsHeaders(req) {
       const origin = (req && req.headers && req.headers.origin) || '';
-      let allow = '*';
-      if (allowedHosts.length) {
+      let allow = '';
+      if (!origin) {
+        allow = '*';
+      } else if (allowedHosts.length) {
         try {
-          const host = origin ? new URL(origin).hostname : '';
-          allow = allowedHosts.includes(host) || allowedHosts.includes('*') ? origin || '*' : '';
+          const host = new URL(origin).hostname;
+          allow = allowedHosts.includes(host) || allowedHosts.includes('*') ? origin : '';
+        } catch (_) {
+          allow = '';
+        }
+      } else {
+        try {
+          const host = new URL(origin).hostname;
+          const local = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+          allow = local ? origin : '';
         } catch (_) {
           allow = '';
         }
@@ -1011,6 +1072,8 @@
               entry.network = raw.network;
             }
             if (raw.logpoint) entry.logpoint = raw.logpoint;
+            if (raw.snapshot) entry.snapshot = truncate(String(raw.snapshot), 20000);
+            if (raw.componentStack) entry.componentStack = truncate(String(raw.componentStack), 6000);
             writeEntry(entry);
           }
           res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, cors));
@@ -1026,7 +1089,8 @@
       try {
         const port = server.address().port;
         ensureDir(path.dirname(browserFile));
-        fs.writeFileSync(browserFile, JSON.stringify({ port: port, token: token, host: publicHost, project: PROJECT, updatedAt: Date.now() }));
+        fs.writeFileSync(browserFile, JSON.stringify({ port: port, token: token, host: publicHost, project: PROJECT, updatedAt: Date.now() }), { mode: 0o600 });
+        try { fs.chmodSync(browserFile, 0o600); } catch (_) {}
         process.on('exit', function () {
           try {
             const cur = JSON.parse(fs.readFileSync(browserFile, 'utf8'));
@@ -1077,6 +1141,41 @@
       } catch (_) {
         return false;
       }
+    }
+    function headersToObj(h) {
+      const out = {};
+      try {
+        if (!h) return undefined;
+        if (typeof h.forEach === 'function') {
+          h.forEach(function (v, k) { out[k] = String(v); });
+          return Object.keys(out).length ? out : undefined;
+        }
+        if (Array.isArray(h)) {
+          for (const pair of h) if (pair && pair.length >= 2) out[pair[0]] = String(pair[1]);
+          return Object.keys(out).length ? out : undefined;
+        }
+        if (typeof h === 'object') {
+          for (const k of Object.keys(h)) out[k] = typeof h[k] === 'string' ? h[k] : String(h[k]);
+          return Object.keys(out).length ? out : undefined;
+        }
+      } catch (_) {}
+      return undefined;
+    }
+    function bodyPreview(v, max) {
+      max = max || 8000;
+      try {
+        if (v === undefined || v === null) return undefined;
+        if (typeof v === 'string') return truncate(v, max);
+        if (typeof Buffer !== 'undefined' && Buffer.isBuffer && Buffer.isBuffer(v)) return truncate(v.toString('utf8'), max);
+        if (typeof URLSearchParams !== 'undefined' && v instanceof URLSearchParams) return truncate(String(v), max);
+        if (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer) return truncate(Buffer.from(v).toString('utf8'), max);
+        if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(v)) return truncate(Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('utf8'), max);
+        if (v && typeof v === 'object') {
+          const txt = JSON.stringify(v);
+          if (typeof txt === 'string') return truncate(txt, max);
+        }
+        return truncate(String(v), max);
+      } catch (_) { return undefined; }
     }
     function captureSseBody(res, url, callsite) {
       try {
@@ -1138,25 +1237,82 @@
       const start = process.hrtime.bigint();
       let done = false;
       const callsite = captureCallsite();
+      let reqBody = '';
+      function appendReq(chunk) {
+        try {
+          if (reqBody.length >= 8000 || chunk === undefined || chunk === null) return;
+          if (typeof chunk === 'function') return;
+          if (typeof chunk === 'string') reqBody += chunk;
+          else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(chunk)) reqBody += chunk.toString('utf8');
+          else if (chunk && typeof chunk !== 'string') reqBody += String(chunk);
+        } catch (_) {}
+      }
+      try {
+        if (typeof req.write === 'function') {
+          const origWrite = req.write;
+          req.write = function (chunk) { appendReq(chunk); return origWrite.apply(this, arguments); };
+        }
+        if (typeof req.end === 'function') {
+          const origEnd = req.end;
+          req.end = function (chunk) { if (typeof chunk !== 'function') appendReq(chunk); return origEnd.apply(this, arguments); };
+        }
+      } catch (_) {}
       req.on('response', function (res) {
         if (done) return;
         done = true;
-        const ms = Number(process.hrtime.bigint() - start) / 1e6;
+        const headerMs = Number(process.hrtime.bigint() - start) / 1e6;
         const status = res.statusCode;
-        netRecord(
-          status >= 400 ? 'error' : 'info',
-          'HTTP ' + method + ' ' + url + ' ' + status + ' ' + ms.toFixed(1) + 'ms',
-          { file: callsite.file, line: callsite.line, column: callsite.column, network: { method, url, status, durationMs: Number(ms.toFixed(1)) } }
-        );
+        const isSse = res && res.headers && String(res.headers['content-type'] || '').toLowerCase().indexOf('text/event-stream') !== -1;
+        let finalized = false;
+        let resBody = '';
+        function finalize() {
+          if (finalized) return;
+          finalized = true;
+          const ms = Number(process.hrtime.bigint() - start) / 1e6;
+          const net = { method, url, status, statusText: res.statusMessage || undefined, durationMs: Number(ms.toFixed(1)) };
+          let reqHeaders, resHeaders;
+          try { reqHeaders = headersToObj(req.getHeaders ? req.getHeaders() : undefined); } catch (_) {}
+          try { resHeaders = headersToObj(res.headers); } catch (_) {}
+          if (reqHeaders) net.requestHeaders = reqHeaders;
+          if (reqBody) net.requestBody = truncate(reqBody, 8000);
+          if (resHeaders) net.responseHeaders = resHeaders;
+          if (resBody) net.responseBody = truncate(resBody, 8000);
+          if (isSse) net.protocol = 'sse';
+          netRecord(
+            status >= 400 ? 'error' : 'info',
+            (isSse ? 'SSE CONNECT ' : 'HTTP ') + method + ' ' + url + ' ' + status + ' ' + ms.toFixed(1) + 'ms',
+            { file: callsite.file, line: callsite.line, column: callsite.column, source: isSse ? 'sse' : undefined, network: net }
+          );
+        }
+        if (isSse) {
+          finalize();
+          return;
+        }
+        try {
+          const origResEmit = res.emit;
+          res.emit = function (ev, chunk) {
+            try { if (ev === 'data' && chunk !== undefined && resBody.length < 8000) resBody += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk); } catch (_) {}
+            return origResEmit.apply(this, arguments);
+          };
+        } catch (_) {}
+        try {
+          res.once('end', finalize);
+          res.once('close', finalize);
+        } catch (_) {}
+        const t = setTimeout(finalize, 400);
+        if (t && typeof t.unref === 'function') t.unref();
       });
       req.on('error', function (err) {
         if (done) return;
         done = true;
         const ms = Number(process.hrtime.bigint() - start) / 1e6;
+        const net = { method, url, error: String(err && err.message ? err.message : err), errorCode: err && err.code ? String(err.code) : undefined, durationMs: Number(ms.toFixed(1)) };
+        try { const rh = headersToObj(req.getHeaders ? req.getHeaders() : undefined); if (rh) net.requestHeaders = rh; } catch (_) {}
+        if (reqBody) net.requestBody = truncate(reqBody, 8000);
         netRecord(
           'error',
           'HTTP ' + method + ' ' + url + ' failed after ' + ms.toFixed(1) + 'ms: ' + (err && err.message ? err.message : String(err)),
-          { file: callsite.file, line: callsite.line, column: callsite.column, network: { method, url, error: String(err && err.message ? err.message : err), durationMs: Number(ms.toFixed(1)) } }
+          { file: callsite.file, line: callsite.line, column: callsite.column, network: net }
         );
       });
       return req;
@@ -1214,34 +1370,61 @@
           } catch (_) {}
           const callsite = captureCallsite();
           const start = process.hrtime.bigint();
+          let requestHeaders, requestBody;
+          try {
+            const h = (init && init.headers) || (input && typeof input === 'object' && input.headers) || undefined;
+            requestHeaders = headersToObj(h);
+            const b = init && init.body;
+            if (b !== undefined && b !== null) requestBody = bodyPreview(b, 8000);
+          } catch (_) {}
           return origFetch.apply(this, arguments).then(
             function (res) {
               const ms = Number(process.hrtime.bigint() - start) / 1e6;
               const status = res && res.status;
               const isSse = sseHeaders(res);
-              netRecord(
-                status >= 400 ? 'error' : 'info',
-                (isSse ? 'SSE CONNECT ' : 'HTTP ') + method + ' ' + url + ' ' + status + ' ' + ms.toFixed(1) + 'ms',
-                {
-                  file: callsite.file,
-                  line: callsite.line,
-                  column: callsite.column,
-                  source: isSse ? 'sse' : undefined,
-                  network: isSse
-                    ? { protocol: 'sse', method: method, url: url, status: status, durationMs: Number(ms.toFixed(1)), direction: 'connect' }
-                    : { method, url, status, durationMs: Number(ms.toFixed(1)) }
-                }
-              );
-              if (isSse) captureSseBody(res, url, callsite);
+              let responseHeaders;
+              try { responseHeaders = headersToObj(res && res.headers); } catch (_) {}
+              const baseNet = { method, url, status, statusText: (res && res.statusText) || undefined, durationMs: Number(ms.toFixed(1)) };
+              if (requestHeaders) baseNet.requestHeaders = requestHeaders;
+              if (requestBody) baseNet.requestBody = requestBody;
+              if (responseHeaders) baseNet.responseHeaders = responseHeaders;
+              if (isSse) {
+                baseNet.protocol = 'sse';
+                baseNet.direction = 'connect';
+                netRecord('info', 'SSE CONNECT ' + method + ' ' + url + ' ' + status + ' ' + ms.toFixed(1) + 'ms', {
+                  file: callsite.file, line: callsite.line, column: callsite.column, source: 'sse', network: baseNet
+                });
+                captureSseBody(res, url, callsite);
+                return res;
+              }
+              const level = status >= 400 ? 'error' : 'info';
+              const text = 'HTTP ' + method + ' ' + url + ' ' + status + ' ' + ms.toFixed(1) + 'ms';
+              let emitted = false;
+              const emit = function (respBody) {
+                if (emitted) return;
+                emitted = true;
+                if (respBody) baseNet.responseBody = truncate(respBody, 8000);
+                netRecord(level, text, { file: callsite.file, line: callsite.line, column: callsite.column, network: baseNet });
+              };
+              try {
+                if (res && typeof res.clone === 'function') {
+                  res.clone().text().then(function (txt) { emit(txt); }, function () { emit(undefined); });
+                  const t = setTimeout(function () { emit(undefined); }, 300);
+                  if (t && typeof t.unref === 'function') t.unref();
+                } else emit(undefined);
+              } catch (_) { emit(undefined); }
               return res;
             },
             function (err) {
               const ms = Number(process.hrtime.bigint() - start) / 1e6;
+              const net = { method, url, error: String(err && err.message ? err.message : err), errorCode: err && err.code ? String(err.code) : undefined, durationMs: Number(ms.toFixed(1)) };
+              if (requestHeaders) net.requestHeaders = requestHeaders;
+              if (requestBody) net.requestBody = requestBody;
               netRecord('error', 'HTTP ' + method + ' ' + url + ' failed after ' + ms.toFixed(1) + 'ms: ' + (err && err.message ? err.message : String(err)), {
                 file: callsite.file,
                 line: callsite.line,
                 column: callsite.column,
-                network: { method, url, error: String(err && err.message ? err.message : err), durationMs: Number(ms.toFixed(1)) }
+                network: net
               });
               throw err;
             }
@@ -1745,8 +1928,8 @@
 
   // ---- Browser CDP capture (Chrome/Edge remote debugging, zero dependencies) ----
   function setupCdpCapture() {
-    const cdpEnv = process.env.CONSOLE_LENS_CDP;
-    if (cdpEnv === '0' || cdpEnv === 'false') return;
+    const cdpEnv = process.env.MLOG_CDP || process.env.CONSOLE_LENS_CDP;
+    if (!cdpEnv || cdpEnv === '0' || cdpEnv === 'false') return;
     let http;
     try {
       http = require('http');
@@ -2285,6 +2468,9 @@
 
   try {
     process.on('exit', function () {
+      try {
+        flushQueue();
+      } catch (_) {}
       try {
         register(false);
       } catch (_) {}

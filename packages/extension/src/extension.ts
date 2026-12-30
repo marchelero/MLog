@@ -29,6 +29,14 @@ function installCli(context: vscode.ExtensionContext): string[] {
   const src = path.join(context.extensionPath, 'dist', 'cli.cjs');
   const target = path.join(bin, 'cli.cjs');
   fs.copyFileSync(src, target);
+  try {
+    const hookSrc = path.join(context.extensionPath, 'dist', 'hook.cjs');
+    if (fs.existsSync(hookSrc)) {
+      fs.copyFileSync(hookSrc, path.join(bin, 'hook.cjs'));
+      fs.chmodSync(path.join(bin, 'hook.cjs'), 0o600);
+    }
+  } catch {}
+  try { fs.chmodSync(bin, 0o700); fs.chmodSync(target, 0o600); } catch {}
   const script = '#!/bin/sh\nexec node "' + target.replace(/"/g, '\\"') + '" "$@"\n';
   const written: string[] = [];
   for (const name of ['mlog', 'mlog-run', 'console-lens', 'console-lens-run']) {
@@ -69,10 +77,13 @@ function applyTerminalEnv(context: vscode.ExtensionContext): void {
   collection.description = 'MLog runtime hook';
   collection.persistent = true;
   collection.replace('CONSOLE_LENS', '1');
+  collection.replace('MLOG', '1');
+  collection.replace('MLOG_HOME', homeDir());
   collection.replace('CONSOLE_LENS_NETWORK', captureNetwork ? '1' : '0');
   const folders = vscode.workspace.workspaceFolders || [];
   if (folders.length === 1) {
     collection.replace('CONSOLE_LENS_PROJECT', folders[0].uri.fsPath);
+    collection.replace('MLOG_PROJECT', folders[0].uri.fsPath);
   } else {
     try {
       (collection as any).delete?.('CONSOLE_LENS_PROJECT');
@@ -111,11 +122,16 @@ function applyTerminalEnv(context: vscode.ExtensionContext): void {
     sampleRate: pc.sampleRate !== undefined ? pc.sampleRate : cfg.get<number>('sampleRate', 1),
     maxPerSecond: pc.maxPerSecond !== undefined ? pc.maxPerSecond : cfg.get<number>('maxPerSecond', 0)
   };
-  collection.replace('CONSOLE_LENS_CONFIG', JSON.stringify(hookConfig));
-  collection.replace('CONSOLE_LENS_DB', pc.captureDb !== undefined ? (pc.captureDb ? '1' : '0') : cfg.get<boolean>('captureDb', true) ? '1' : '0');
+  const cfgJson = JSON.stringify(hookConfig);
+  collection.replace('CONSOLE_LENS_CONFIG', cfgJson);
+  collection.replace('MLOG_CONFIG', cfgJson);
+  const dbEnv = pc.captureDb !== undefined ? (pc.captureDb ? '1' : '0') : cfg.get<boolean>('captureDb', true) ? '1' : '0';
+  collection.replace('CONSOLE_LENS_DB', dbEnv);
+  collection.replace('MLOG_DB', dbEnv);
   collection.replace('CONSOLE_LENS_REQUESTS', cfg.get<boolean>('requestCorrelation', true) ? '1' : '0');
-  const cdpEnabled = cfg.get<boolean>('cdpAutoDetect', true);
+  const cdpEnabled = cfg.get<boolean>('cdpAutoDetect', false);
   collection.replace('CONSOLE_LENS_CDP', cdpEnabled ? String(cfg.get<number>('cdpPort', 9222)) : '0');
+  collection.replace('MLOG_CDP', cdpEnabled ? String(cfg.get<number>('cdpPort', 9222)) : '0');
   collection.replace('CONSOLE_LENS_BIND_HOST', cfg.get<string>('browserBindHost', '127.0.0.1'));
   collection.replace('CONSOLE_LENS_PUBLIC_HOST', cfg.get<string>('browserPublicHost', '127.0.0.1'));
   const allowedHosts = cfg.get<string[]>('allowedHosts', []);

@@ -89,6 +89,87 @@ export function prettyJsonForEntry(e: LogEntry): string {
 }
 
 
+
+function isNetwork(e: LogEntry): boolean {
+  return e.category === 'network' || !!(e as any).network;
+}
+
+function netEndpoint(e: LogEntry): string {
+  const n: any = (e as any).network || {};
+  let u = String(n.url || '');
+  try {
+    if (/^https?:\/\//i.test(u)) {
+      const p = new URL(u);
+      u = p.host + p.pathname + (p.search || '');
+    }
+  } catch {}
+  const proto = n.protocol ? String(n.protocol).toUpperCase() + ' ' : '';
+  const method = String(n.method || 'HTTP').toUpperCase();
+  const status = n.error ? 'ERROR' : n.status != null ? String(n.status) : '';
+  const dur = typeof n.durationMs === 'number' ? ` ${n.durationMs.toFixed ? n.durationMs.toFixed(1) : n.durationMs}ms` : '';
+  return `📡 ${proto}${method} ${u}${status ? ' ' + status : ''}${dur}`;
+}
+
+function inlineNetwork(e: LogEntry): string {
+  const n: any = (e as any).network || {};
+  let u = String(n.url || '');
+  try {
+    if (/^https?:\/\//i.test(u)) {
+      const p = new URL(u);
+      u = p.host + p.pathname + (p.search || '');
+    }
+  } catch {}
+  const method = String(n.method || 'HTTP').toUpperCase();
+  const status = n.error ? 'ERROR' : n.status != null ? String(n.status) : '';
+  const dur = typeof n.durationMs === 'number' ? ` ${n.durationMs.toFixed ? n.durationMs.toFixed(1) : n.durationMs}ms` : '';
+  return `${method} ${u}${status ? ' ' + status : ''}${dur}`;
+}
+
+function bodyBlock(v: any): { text: string; lang: string } | null {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'string') {
+    try {
+      const parsed = JSON.parse(v);
+      return { text: JSON.stringify(parsed, null, 2), lang: 'json' };
+    } catch {
+      return { text: v.slice(0, 6000), lang: 'text' };
+    }
+  }
+  try {
+    return { text: JSON.stringify(v, null, 2), lang: 'json' };
+  } catch {
+    return { text: String(v), lang: 'text' };
+  }
+}
+
+function appendNetworkHover(md: vscode.MarkdownString, e: LogEntry, hoverColor: string): void {
+  const n: any = (e as any).network || {};
+  const method = String(n.method || 'HTTP').toUpperCase();
+  const proto = n.protocol ? ` (${n.protocol})` : '';
+  const status = n.status != null ? `**${n.status}**${n.statusText ? ' ' + escapeMd(String(n.statusText)) : ''}` : '';
+  const dur = typeof n.durationMs === 'number' ? `${n.durationMs}ms` : '';
+  const parts: string[] = [];
+  if (status) parts.push('status ' + status);
+  if (dur) parts.push(dur);
+  md.appendMarkdown(`  - <span style="color:${hoverColor};">📡 ${method}${proto} \`${escapeMd(String(n.url || ''))}\`${parts.length ? ' · ' + parts.join(' · ') : ''}</span>\n`);
+  if (n.error) md.appendMarkdown(`  - **Error:** <span style="color:#F14C4C;">${escapeHtml(String(n.error))}${n.errorCode ? ' (' + escapeHtml(String(n.errorCode)) + ')' : ''}</span>\n`);
+  const addSection = (label: string, val: any) => {
+    const b = bodyBlock(val);
+    if (!b) return;
+    md.appendMarkdown(`  - **${label}:**\n`);
+    md.appendCodeblock(b.text, b.lang);
+  };
+  addSection('Request headers', n.requestHeaders);
+  addSection('Request body (enviado)', n.requestBody);
+  addSection('Response headers', n.responseHeaders);
+  addSection('Response body (recibido)', n.responseBody);
+  if (n.message !== undefined || n.frame) {
+    const extra = Object.assign({}, n);
+    delete extra.requestHeaders; delete extra.requestBody; delete extra.responseHeaders; delete extra.responseBody;
+    md.appendCodeblock(JSON.stringify(extra, null, 2), 'json');
+  }
+}
+
 function entryColor(e: LogEntry, isRecent: boolean, logColor: string): string {
   if (!isRecent) {
     if (isErrorEntry(e)) return '#F14C4C80';
@@ -107,6 +188,7 @@ export class DecorationManager implements vscode.Disposable {
   private logpointColor = '';
   private store: LogStore;
   private timer: NodeJS.Timeout;
+  private debounceTimer: NodeJS.Timeout | undefined;
 
   constructor(store: LogStore) {
     this.store = store;
@@ -115,10 +197,19 @@ export class DecorationManager implements vscode.Disposable {
     this.disposables.push(vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('consoleLens')) this.refresh();
     }));
-    this.disposables.push(store.onDidChange(() => this.refresh()));
+    this.disposables.push(store.onDidChange(() => this.scheduleRefresh()));
     // Old (dimmed) entries fade automatically as time passes.
     this.timer = setInterval(() => this.refresh(), 15000);
     if (this.timer && typeof (this.timer as any).unref === 'function') (this.timer as any).unref();
+  }
+
+  private scheduleRefresh(): void {
+    if (this.debounceTimer) return;
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = undefined;
+      this.refresh();
+    }, 150);
+    if (typeof (this.debounceTimer as any).unref === 'function') (this.debounceTimer as any).unref();
   }
 
   private typeFor(key: string, color: string): vscode.TextEditorDecorationType {
@@ -207,7 +298,9 @@ export class DecorationManager implements vscode.Disposable {
       const lineText = doc.lineAt(line);
       const endPos = new vscode.Position(line, lineText.text.length);
       const raw = (latest.text ?? latest.message ?? '').replace(/\s+/g, ' ').trim();
-      let preview = raw.length > maxLen ? raw.slice(0, maxLen - 1) + '…' : raw;
+      const latestNet = isNetwork(latest);
+      let preview = latestNet ? inlineNetwork(latest) : raw;
+      preview = preview.length > maxLen ? preview.slice(0, maxLen - 1) + '…' : preview;
       if (!preview) preview = latest.kind === 'error' ? 'Error' : `${latest.level}`;
       if (list.length > 1) preview += ` (+${list.length - 1})`;
 
@@ -236,7 +329,9 @@ export class DecorationManager implements vscode.Disposable {
         md.appendMarkdown(
           `- <small><b><span style="color:var(--vscode-editorLightBulb-foreground);">${time}</span></b></small> **${e.level}**: <span style="color:${hoverColor}">${escapeHtml((e.text ?? e.message ?? '').slice(0, 500))}</span>${actions}\n`
         );
-        if (pretty) {
+        if (isNetwork(e)) {
+          appendNetworkHover(md, e, hoverColor);
+        } else if (pretty) {
           // Fenced json block: compact code font + syntax colors in VS Code hovers.
           md.appendCodeblock(pretty, 'json');
         }
@@ -266,7 +361,7 @@ export class DecorationManager implements vscode.Disposable {
         hoverMessage: md,
         renderOptions: {
           after: {
-            contentText: `  ◀ ${preview}`,
+            contentText: latestNet ? `  📡 ${preview}` : `  ◀ ${preview}`,
             color: finalColor,
             fontStyle: showDim ? 'italic' : 'italic'
           }
@@ -310,6 +405,7 @@ export class DecorationManager implements vscode.Disposable {
 
   dispose(): void {
     clearInterval(this.timer);
+    if (this.debounceTimer) clearTimeout(this.debounceTimer);
     for (const d of this.disposables) d.dispose();
     for (const t of this.types.values()) t.dispose();
     this.types.clear();

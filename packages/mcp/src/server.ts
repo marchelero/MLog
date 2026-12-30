@@ -205,7 +205,7 @@ function registerTool(name: string, description: string, schema: any, handler: (
 
 registerTool(
   'console_lens_projects',
-  'List projects that have MLog runtime logs, with entry counts and active processes',
+  '[Legacy alias] List projects that have MLog runtime logs, with entry counts and active processes',
   {},
   async () => {
     const logs = readProjectLogs();
@@ -239,7 +239,7 @@ registerTool(
 
 registerTool(
   'console_lens_logs',
-  'Get runtime console logs captured by MLog (node apps started with the MLog hook). Filter by project, file, level or text.',
+  '[Legacy alias — prefer console_lens_runtimeLogs or console_lens_query] Get runtime console logs captured by MLog (node apps started with the MLog hook). Filter by project, file, level or text.',
   {
     project: z.string().optional().describe('Project path or substring'),
     file: z.string().optional().describe('File path or filename substring'),
@@ -280,7 +280,7 @@ registerTool(
 
 registerTool(
   'console_lens_errors',
-  'Get runtime errors (console.error and uncaught exceptions) captured by MLog, with stack traces.',
+  '[Legacy alias — prefer console_lens_runtimeErrors or console_lens_query] Get runtime errors (console.error and uncaught exceptions) captured by MLog, with stack traces.',
   {
     project: z.string().optional(),
     file: z.string().optional(),

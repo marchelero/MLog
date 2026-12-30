@@ -49,12 +49,14 @@ export function saveLogpoints(list: Logpoint[]): void {
   list = list.slice(0, 200);
   const dir = homeDir();
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { fs.chmodSync(dir, 0o700); } catch {}
   } catch {}
   const file = logpointsFile();
   const tmp = file + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify({ version: 1, logpoints: list }, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, logpoints: list }, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file);
+  try { fs.chmodSync(file, 0o600); } catch {}
 }
 
 export function newId(): string {
