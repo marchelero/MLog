@@ -1,4 +1,4 @@
-export const AUTO_LOG_MARKER = '/*console-lens-auto-log*/';
+export const AUTO_LOG_MARKER = '/*mlog-auto-log*/';
 
 export interface FunctionSite {
   line: number; // 0-based line index of the signature line containing "{"

@@ -127,7 +127,7 @@ function makeLogpointFromBreakpoint(bp: any): Logpoint | null {
 
 /**
  * Syncs VS Code breakpoints with log messages (logpoints created via F9 "Add Conditional
- * Breakpoint > Log Message") into ~/.console-lens/logpoints.json. The runtime hook picks
+ * Breakpoint > Log Message") into ~/.mlog/logpoints.json. The runtime hook picks
  * them up on the next breakpoint refresh (fs.watchFile every 1s) or app start.
  */
 export function syncVscodeBreakpoints(enabled: boolean): { synced: number; changed: boolean } {

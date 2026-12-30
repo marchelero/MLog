@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-const HOME_DIR = process.env.CONSOLE_LENS_HOME || path.join(os.homedir(), '.console-lens');
+const HOME_DIR = process.env.MLOG_HOME || path.join(os.homedir(), '.mlog');
 const PROJECTS_DIR = path.join(HOME_DIR, 'projects');
 const REGISTER_FILE = path.join(HOME_DIR, 'hostRegister.json');
 
@@ -204,7 +204,7 @@ function registerTool(name: string, description: string, schema: any, handler: (
 }
 
 registerTool(
-  'console_lens_projects',
+  'mlog_projects',
   '[Legacy alias] List projects that have MLog runtime logs, with entry counts and active processes',
   {},
   async () => {
@@ -238,8 +238,8 @@ registerTool(
 );
 
 registerTool(
-  'console_lens_logs',
-  '[Legacy alias — prefer console_lens_runtimeLogs or console_lens_query] Get runtime console logs captured by MLog (node apps started with the MLog hook). Filter by project, file, level or text.',
+  'mlog_logs',
+  '[Legacy alias — prefer mlog_runtimeLogs or mlog_query] Get runtime console logs captured by MLog (node apps started with the MLog hook). Filter by project, file, level or text.',
   {
     project: z.string().optional().describe('Project path or substring'),
     file: z.string().optional().describe('File path or filename substring'),
@@ -279,8 +279,8 @@ registerTool(
 );
 
 registerTool(
-  'console_lens_errors',
-  '[Legacy alias — prefer console_lens_runtimeErrors or console_lens_query] Get runtime errors (console.error and uncaught exceptions) captured by MLog, with stack traces.',
+  'mlog_errors',
+  '[Legacy alias — prefer mlog_runtimeErrors or mlog_query] Get runtime errors (console.error and uncaught exceptions) captured by MLog, with stack traces.',
   {
     project: z.string().optional(),
     file: z.string().optional(),
@@ -316,7 +316,7 @@ registerTool(
 );
 
 registerTool(
-  'console_lens_clear',
+  'mlog_clear',
   'Clear MLog log files. Requires confirm=true. Optionally filter by project substring.',
   {
     project: z.string().optional(),
@@ -340,7 +340,7 @@ registerTool(
 );
 
 
-// ---- Parity tools (same 6 runtime tool shapes as Console Ninja) ----
+// ---- Parity tools (same 6 runtime tool shapes as la herramienta original) ----
 function parityLogs(args: any): string {
   const sinceMinutes = args.sinceMinutes === undefined ? 0 : args.sinceMinutes;
   const limit = Math.min(Math.max(args.limit ?? 100, 1), 500);
@@ -389,15 +389,15 @@ function parityErrors(args: any): string {
     .join('\n\n---\n\n');
 }
 
-registerTool('console_lens_runtimeErrors', 'Get runtime errors captured by MLog', { project: z.string().optional(), file: z.string().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityErrors(a) }] }));
-registerTool('console_lens_runtimeLogs', 'Get runtime console logs captured by MLog', { project: z.string().optional(), file: z.string().optional(), level: z.string().optional(), search: z.string().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityLogs(a) }] }));
-registerTool('console_lens_runtimeLogsByLocation', 'Get runtime logs for a file and optional line', { project: z.string().optional(), file: z.string(), line: z.number().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityLogs(a) }] }));
-registerTool('console_lens_runtimeLogsAndErrors', 'Get runtime logs and errors together', { project: z.string().optional(), file: z.string().optional(), search: z.string().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityLogs(a) }] }));
-registerTool('console_lens_runtimeErrorByLocation', 'Get runtime errors for a file and optional line', { project: z.string().optional(), file: z.string(), line: z.number().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityErrors(a) }] }));
-registerTool('console_lens_runtimeErrorById', 'Get a runtime error by timestamp id or the latest error', { project: z.string().optional(), id: z.string().optional() }, async (a) => ({ content: [{ type: 'text', text: parityErrors({ ...a, limit: 1 }) }] }));
+registerTool('mlog_runtimeErrors', 'Get runtime errors captured by MLog', { project: z.string().optional(), file: z.string().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityErrors(a) }] }));
+registerTool('mlog_runtimeLogs', 'Get runtime console logs captured by MLog', { project: z.string().optional(), file: z.string().optional(), level: z.string().optional(), search: z.string().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityLogs(a) }] }));
+registerTool('mlog_runtimeLogsByLocation', 'Get runtime logs for a file and optional line', { project: z.string().optional(), file: z.string(), line: z.number().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityLogs(a) }] }));
+registerTool('mlog_runtimeLogsAndErrors', 'Get runtime logs and errors together', { project: z.string().optional(), file: z.string().optional(), search: z.string().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityLogs(a) }] }));
+registerTool('mlog_runtimeErrorByLocation', 'Get runtime errors for a file and optional line', { project: z.string().optional(), file: z.string(), line: z.number().optional(), limit: z.number().optional() }, async (a) => ({ content: [{ type: 'text', text: parityErrors(a) }] }));
+registerTool('mlog_runtimeErrorById', 'Get a runtime error by timestamp id or the latest error', { project: z.string().optional(), id: z.string().optional() }, async (a) => ({ content: [{ type: 'text', text: parityErrors({ ...a, limit: 1 }) }] }));
 
 registerTool(
-  'console_lens_query',
+  'mlog_query',
   'Query MLog logs with a small DSL: level:error file:app line>10 line<50 text:"timeout" request:req-1 test:"name" category:network since:10m. Remaining words are text filters.',
   {
     query: z.string().optional().describe('Query DSL string'),
@@ -427,7 +427,7 @@ registerTool(
 );
 
 registerTool(
-  'console_lens_explain_error',
+  'mlog_explain_error',
   'Explain a runtime error with code context, nearby logs/network of the same request or session. Ideal for AI agents fixing a bug.',
   {
     ts: z.number().optional().describe('Exact entry timestamp of the error (optional)'),
@@ -483,6 +483,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  process.stderr.write('console-lens-mcp fatal: ' + (err && err.stack ? err.stack : String(err)) + '\n');
+  process.stderr.write('mlog-mcp fatal: ' + (err && err.stack ? err.stack : String(err)) + '\n');
   process.exit(1);
 });

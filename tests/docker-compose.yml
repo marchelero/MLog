@@ -1,0 +1,19 @@
+# Optional real-database integration stack for MLog DB capture tests.
+# Usage: docker compose -f tests/docker-compose.yml up -d
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mlog
+      POSTGRES_PASSWORD: mlog
+      POSTGRES_DB: mlog
+    ports: ["5433:5432"]
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: mlog
+      MYSQL_DATABASE: mlog
+    ports: ["3307:3306"]
+  redis:
+    image: redis:7-alpine
+    ports: ["6380:6379"]

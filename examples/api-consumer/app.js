@@ -1,12 +1,12 @@
 /**
- * Ejemplo: consumo de una API pública con Console Lens.
+ * Ejemplo: consumo de una API pública con MLog.
  * Ejecutar desde la raíz del repo:
  *   node packages/runtime/cli.cjs --project examples/api-consumer -- node examples/api-consumer/app.js
  * o en terminal integrada del editor:
  *   node examples/api-consumer/app.js
  *
  * API pública usada: https://jsonplaceholder.typicode.com (GET, sin API key).
- * Qué mirar en Console Lens:
+ * Qué mirar en MLog:
  *  - Cada console.log/table/warn/error aparece inline en su línea y en el Log Viewer.
  *  - Los GET de fetch se registran como entradas [network] con método, URL, status y duración.
  *  - El objeto del post se puede expandir en árbol en el viewer y comparar con otra entrada (diff).
@@ -42,7 +42,7 @@ async function main() {
 
   console.log('GET a un dominio inexistente (fallo de red):');
   try {
-    await fetch('https://dominio-inexistente-console-lens.invalid/api');
+    await fetch('https://dominio-inexistente-mlog.invalid/api');
   } catch (err) {
     console.error('Fallo de red controlado:', err);
   }

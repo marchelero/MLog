@@ -1,5 +1,5 @@
 // Live CDP test: launches headless Chrome with remote debugging, an HTTP page with repeated
-// console/network/exception activity, and a Node process running the Console Lens hook.
+// console/network/exception activity, and a Node process running the MLog hook.
 // Skipped automatically when no Chrome/Chromium binary is available.
 import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
@@ -10,7 +10,7 @@ import * as crypto from 'crypto';
 import * as assert from 'assert';
 import { fileURLToPath } from 'url';
 
-for (const k of ['NODE_OPTIONS','CONSOLE_LENS','CONSOLE_LENS_PROJECT','CONSOLE_LENS_TOOL','CONSOLE_LENS_NETWORK','CONSOLE_LENS_LOGPOINTS','CONSOLE_LENS_CDP','CONSOLE_LENS_BROWSER','CONSOLE_LENS_CONFIG','CONSOLE_LENS_REQUESTS','CONSOLE_LENS_DB']) delete process.env[k];
+for (const k of ['NODE_OPTIONS','MLOG','MLOG_PROJECT','MLOG_TOOL','MLOG_NETWORK','MLOG_LOGPOINTS','MLOG_CDP','MLOG_BROWSER','MLOG_CONFIG','MLOG_REQUESTS','MLOG_DB']) delete process.env[k];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hook = path.join(root, 'packages/runtime/hook.cjs');
 
@@ -36,7 +36,7 @@ if (!chrome) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-cdp-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-cdp-'));
 const projectDir = path.join(tmp, 'project');
 const home = path.join(tmp, 'home');
 fs.mkdirSync(path.join(projectDir, 'src'), { recursive: true });
@@ -101,11 +101,11 @@ const nodeChild = spawn(process.execPath, ['--require', hook, holder], {
   cwd: projectDir,
   env: {
     ...process.env,
-    CONSOLE_LENS_HOME: home,
-    CONSOLE_LENS_PROJECT: projectDir,
-    CONSOLE_LENS_CDP: String(debugPort),
-    CONSOLE_LENS_BROWSER: '0',
-    CONSOLE_LENS_LOGPOINTS: '1'
+    MLOG_HOME: home,
+    MLOG_PROJECT: projectDir,
+    MLOG_CDP: String(debugPort),
+    MLOG_BROWSER: '0',
+    MLOG_LOGPOINTS: '1'
   },
   stdio: 'ignore'
 });
@@ -163,6 +163,9 @@ try {
   assert.ok(cdpEntries.some((e) => e.kind === 'error' && /cdp boom/.test(e.text || '')), 'CDP uncaught exception captured');
   assert.ok(entries.some((e) => e.category === 'network' && e.tool === 'browser' && e.source === 'cdp' && /\/data/.test((e.network && e.network.url) || '')), 'CDP network response captured');
   assert.ok(cdpEntries.some((e) => e.logpoint && /count = \d+/.test(e.text || '')), 'CDP logpoint captured; entries=' + JSON.stringify(cdpEntries.filter((e) => e.logpoint).map((e) => e.text)));
+  const errWithShot = cdpEntries.find((e) => e.kind === 'error' && /cdp boom/.test(e.text || ''));
+  assert.ok(errWithShot && errWithShot.screenshot, 'CDP exception captured screenshot path: ' + JSON.stringify(errWithShot));
+  assert.ok(fs.existsSync(errWithShot.screenshot) && fs.readFileSync(errWithShot.screenshot).slice(0, 4).toString('hex') === '89504e47', 'PNG screenshot file written');
   console.log('PASS cdp live: ' + cdpEntries.length + ' CDP entries (' + entries.length + ' total): console, error, network, logpoint');
 } catch (err) {
   if (!ok) {

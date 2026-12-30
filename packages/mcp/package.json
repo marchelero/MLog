@@ -1,6 +1,6 @@
 {
-  "name": "console-lens-mcp",
-  "version": "0.2.0",
+  "name": "mlog-mcp",
+  "version": "0.3.0",
   "private": true,
   "main": "dist/server.cjs"
 }

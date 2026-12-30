@@ -1,5 +1,5 @@
 /**
- * Ejemplo: cómo se ven objetos complejos y distintos console.* en Console Lens.
+ * Ejemplo: cómo se ven objetos complejos y distintos console.* en MLog.
  * Ejecutar:
  *   node packages/runtime/cli.cjs --project examples/objects-showcase -- node examples/objects-showcase/app.js
  *

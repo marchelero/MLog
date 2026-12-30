@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hook = path.join(root, 'packages/runtime/hook.cjs');
 const baseEnv = { ...process.env };
 for (const k of Object.keys(baseEnv)) {
-  if (/^(NODE_OPTIONS|CONSOLE_LENS_|MLOG_)/.test(k)) delete baseEnv[k];
+  if (/^(NODE_OPTIONS|MLOG_|MLOG_)/.test(k)) delete baseEnv[k];
 }
 
 // 1. Hook copies consistency (source vs extension dist vs installed hook if present)
@@ -57,7 +57,7 @@ fs.mkdirSync(path.dirname(outside), { recursive: true });
 fs.writeFileSync(outside, "console.log('global cli output');\n");
 const lazyRes = spawnSync(process.execPath, ['--require', hook, outside], {
   cwd: proj,
-  env: { ...baseEnv, CONSOLE_LENS_HOME: globalHome, CONSOLE_LENS_PROJECT: proj, CONSOLE_LENS_CDP: '0' },
+  env: { ...baseEnv, MLOG_HOME: globalHome, MLOG_PROJECT: proj, MLOG_CDP: '0' },
   encoding: 'utf8',
   timeout: 15000
 });
@@ -69,9 +69,9 @@ console.log('PASS unit: lazy activation skips external global CLI');
 
 // 4. Package metadata cleanup
 const extPkg = JSON.parse(fs.readFileSync(path.join(root, 'packages/extension/package.json'), 'utf8'));
-assert.ok(!extPkg.contributes.configuration.properties['consoleLens.autoLogReturns'], 'dead setting removed');
-assert.strictEqual(extPkg.contributes.configuration.properties['consoleLens.cdpAutoDetect'].default, false, 'CDP opt-in by default');
-assert.strictEqual(extPkg.version, '0.2.0', 'extension version 0.2.0');
+assert.ok(!extPkg.contributes.configuration.properties['mlog.autoLogReturns'], 'dead setting removed');
+assert.strictEqual(extPkg.contributes.configuration.properties['mlog.cdpAutoDetect'].default, false, 'CDP opt-in by default');
+assert.strictEqual(extPkg.version, '0.3.0', 'extension version 0.3.0');
 const rootPkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 assert.ok(rootPkg.scripts.typecheck, 'typecheck script exists');
 console.log('PASS unit: package metadata cleanup (cdp opt-in, dead setting removed, v0.2.0)');

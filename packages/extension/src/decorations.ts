@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getConfig } from './config';
 import * as path from 'path';
 import { LogEntry, LogStore } from './logStore';
 import { loadLogpoints, logpointsForFile } from './logpoints';
@@ -151,12 +152,14 @@ function appendNetworkHover(md: vscode.MarkdownString, e: LogEntry, hoverColor: 
   const parts: string[] = [];
   if (status) parts.push('status ' + status);
   if (dur) parts.push(dur);
-  md.appendMarkdown(`  - <span style="color:${hoverColor};">📡 ${method}${proto} \`${escapeMd(String(n.url || ''))}\`${parts.length ? ' · ' + parts.join(' · ') : ''}</span>\n`);
-  if (n.error) md.appendMarkdown(`  - **Error:** <span style="color:#F14C4C;">${escapeHtml(String(n.error))}${n.errorCode ? ' (' + escapeHtml(String(n.errorCode)) + ')' : ''}</span>\n`);
+  const statusColor = n.error || (typeof n.status === 'number' && n.status >= 400) ? '#FF6B6B' : '#34D399';
+  md.appendMarkdown(`\n**<span style="color:#A78BFA;">📡 ${method}${proto}</span>** \`${escapeMd(String(n.url || ''))}\`${parts.length ? ' · ' + parts.join(' · ') : ''}\n\n`);
+  if (n.error) md.appendMarkdown(`> **Error:** <span style="color:#FF6B6B;">${escapeHtml(String(n.error))}${n.errorCode ? ' (' + escapeHtml(String(n.errorCode)) + ')' : ''}</span>\n\n`);
+  else if (n.status != null) md.appendMarkdown(`> <span style="color:${statusColor};">● HTTP ${escapeHtml(String(n.status))}${n.statusText ? ' ' + escapeHtml(String(n.statusText)) : ''}</span>${dur ? ' · ' + dur : ''}\n\n`);
   const addSection = (label: string, val: any) => {
     const b = bodyBlock(val);
     if (!b) return;
-    md.appendMarkdown(`  - **${label}:**\n`);
+    md.appendMarkdown(`**${label}**\n`);
     md.appendCodeblock(b.text, b.lang);
   };
   addSection('Request headers', n.requestHeaders);
@@ -168,6 +171,8 @@ function appendNetworkHover(md: vscode.MarkdownString, e: LogEntry, hoverColor: 
     delete extra.requestHeaders; delete extra.requestBody; delete extra.responseHeaders; delete extra.responseBody;
     md.appendCodeblock(JSON.stringify(extra, null, 2), 'json');
   }
+  const curlArg = encodeURIComponent(JSON.stringify([e.ts]));
+  md.appendMarkdown(`\n$(terminal) [Copiar como cURL](command:mlog.copyCurl?${curlArg})\n`);
 }
 
 function entryColor(e: LogEntry, isRecent: boolean, logColor: string): string {
@@ -195,7 +200,7 @@ export class DecorationManager implements vscode.Disposable {
     this.disposables.push(vscode.window.onDidChangeVisibleTextEditors(() => this.refresh()));
     this.disposables.push(vscode.workspace.onDidChangeTextDocument(() => this.refresh()));
     this.disposables.push(vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('consoleLens')) this.refresh();
+      if (e.affectsConfiguration('mlog')) this.refresh();
     }));
     this.disposables.push(store.onDidChange(() => this.scheduleRefresh()));
     // Old (dimmed) entries fade automatically as time passes.
@@ -208,7 +213,7 @@ export class DecorationManager implements vscode.Disposable {
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = undefined;
       this.refresh();
-    }, 150);
+    }, 80);
     if (typeof (this.debounceTimer as any).unref === 'function') (this.debounceTimer as any).unref();
   }
 
@@ -218,8 +223,10 @@ export class DecorationManager implements vscode.Disposable {
       t = vscode.window.createTextEditorDecorationType({
         after: {
           color,
-          fontStyle: 'italic',
-          margin: '0 0 0 1.5em'
+          fontStyle: 'normal',
+          fontWeight: '500',
+          margin: '0 0 0 1.2em',
+          textDecoration: 'none'
         },
         rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
       });
@@ -249,7 +256,7 @@ export class DecorationManager implements vscode.Disposable {
   }
 
   refresh(): void {
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     const enabled = cfg.get<boolean>('showInlineDecorations', true);
     const maxLen = cfg.get<number>('maxInlineLength', 160);
     const logColor = cfg.get<string>('logColor', '#4FC3F7') || '#4FC3F7';
@@ -303,50 +310,60 @@ export class DecorationManager implements vscode.Disposable {
       preview = preview.length > maxLen ? preview.slice(0, maxLen - 1) + '…' : preview;
       if (!preview) preview = latest.kind === 'error' ? 'Error' : `${latest.level}`;
       if (list.length > 1) preview += ` (+${list.length - 1})`;
+      const prefix = latestNet ? '📡 ' : latest.logpoint ? '◇ ' : isErrorEntry(latest) ? '✖ ' : latest.level === 'warn' ? '▲ ' : latest.category === 'db' ? '▣ ' : latest.category === 'graphql' ? '◈ ' : latest.category === 'request' ? '→ ' : latest.category === 'grpc' ? '⚡ ' : latest.category === 'performance' ? '⏱ ' : '◀ ';
+      preview = prefix + preview;
 
       const latestRecent = isRecent(latest);
       const md = new vscode.MarkdownString();
       md.isTrusted = true; // required for command links; all interpolated text is escaped below
       md.supportHtml = true;
-      md.appendMarkdown(`**MLog** · ${list.length} ${list.length === 1 ? 'entrada' : 'entradas'}${latest.sourceMapped ? ' · *source-mapped*' : ''}\n\n`);
-      for (const e of list.slice(-5)) {
+      md.supportThemeIcons = true;
+      const countLabel = `${list.length} ${list.length === 1 ? 'entrada' : 'entradas'}`;
+      md.appendMarkdown(`### <span style="color:${logColor};">◈</span> MLog\n\n\`${countLabel}\`${latest.sourceMapped ? ' · \`source-mapped\`' : ''} · capturado en runtime\n`);
+      const seen = list.slice(-5);
+      seen.forEach((e, idx) => {
         const time = new Date(e.ts).toLocaleTimeString();
         const eRecent = isRecent(e);
-        // Hex alpha (#RRGGBBAA) is not always honored in hover HTML; use solid dim color there.
         const hoverColor = eRecent ? entryColor(e, true, logColor) : isErrorEntry(e) ? '#8B5A5A' : e.level === 'warn' ? '#8A7A4A' : '#8B949E';
         const pretty = prettyJsonForEntry(e);
         const eArg = encodeURIComponent(JSON.stringify([e.ts]));
         const eFileArg = encodeURIComponent(JSON.stringify([e.file || '']));
         const icon = (cmd: string, arg: string, title: string, codicon: string) =>
           `<a href="command:${cmd}?${arg}" title="${title}"><span class="codicon ${codicon}"></span></a>`;
-        const actions =
-          ' ' +
-          icon('consoleLens.copyEntryValue', eArg, 'Copiar valor', 'codicon-copy') +
-          (pretty ? ' ' + icon('consoleLens.copyEntryJson', eArg, 'Copiar JSON formateado', 'codicon-json') : '') +
-          ' ' + icon('consoleLens.openViewerAtEntry', eArg, 'Ver esta entrada en el Log Viewer', 'codicon-output') +
-          ' ' + icon('consoleLens.filterViewerByFile', eFileArg, 'Ver solo logs de este archivo', 'codicon-filter') +
-          ' ' + icon('consoleLens.comparePreviousValue', eArg, 'Comparar con el valor anterior', 'codicon-diff');
-        md.appendMarkdown(
-          `- <small><b><span style="color:var(--vscode-editorLightBulb-foreground);">${time}</span></b></small> **${e.level}**: <span style="color:${hoverColor}">${escapeHtml((e.text ?? e.message ?? '').slice(0, 500))}</span>${actions}\n`
-        );
+        const actions = [
+          icon('mlog.copyEntryValue', eArg, 'Copiar valor', 'codicon-copy'),
+          ...(pretty ? [icon('mlog.copyEntryJson', eArg, 'Copiar JSON formateado', 'codicon-json')] : []),
+          ...(isNetwork(e) ? [icon('mlog.copyCurl', eArg, 'Copiar petición como cURL', 'codicon-terminal')] : []),
+          icon('mlog.openViewerAtEntry', eArg, 'Ver esta entrada en el Log Viewer', 'codicon-output'),
+          icon('mlog.filterViewerByFile', eFileArg, 'Ver solo logs de este archivo', 'codicon-filter'),
+          icon('mlog.comparePreviousValue', eArg, 'Comparar con el valor anterior', 'codicon-diff')
+        ].join(' &nbsp; ');
+        const isErr = isErrorEntry(e);
+        const isWarn = e.level === 'warn';
+        const sevIcon = isErr ? '✖' : isWarn ? '▲' : isNetwork(e) ? '📡' : e.category === 'db' ? '▣' : e.category === 'graphql' ? '◈' : e.category === 'request' ? '→' : '◀';
+        const sevColor = isErr ? '#FF6B6B' : isWarn ? '#FFD166' : isNetwork(e) ? '#A78BFA' : e.category === 'db' ? '#34D399' : e.category === 'graphql' ? '#F472B6' : logColor;
+        md.appendMarkdown(`\n---\n\n`);
+        const loc = e.file ? ` · \`${escapeMd(String(e.file).split(/[\\/]/).slice(-2).join('/'))}:${e.line || '?'}\`${e.sourceMapped ? ' *→ mapped*' : ''}` : '';
+        md.appendMarkdown(`**<span style="color:${sevColor};">${sevIcon} ${String(e.level || 'log').toUpperCase()}</span>** · <small><span style="color:var(--vscode-editorLightBulb-foreground);">${time}</span></small>${loc} &nbsp; ${actions}\n\n`);
+        md.appendMarkdown(`<span style="color:${hoverColor}; font-size:1.02em;">${escapeHtml((e.text ?? e.message ?? '').slice(0, 700))}</span>\n`);
         if (isNetwork(e)) {
           appendNetworkHover(md, e, hoverColor);
         } else if (pretty) {
-          // Fenced json block: compact code font + syntax colors in VS Code hovers.
           md.appendCodeblock(pretty, 'json');
         }
         if (e.stack) {
-          md.appendCodeblock(e.stack.split('\n').slice(0, 6).join('\n'), 'text');
+          md.appendMarkdown(`\n**Stack**\n`);
+          md.appendCodeblock(e.stack.split('\n').slice(0, 7).join('\n'), 'text');
         }
-      }
+      });
       const copyArg = encodeURIComponent(JSON.stringify([latest.ts]));
       const fileArg = encodeURIComponent(JSON.stringify([latest.file || '']));
       const entryArg = encodeURIComponent(JSON.stringify([latest.ts]));
       const latestPretty = prettyJsonForEntry(latest);
       md.appendMarkdown(
-        `\n[Copiar valor](command:consoleLens.copyEntryValue?${copyArg})` +
-          (latestPretty ? ` · [Copiar JSON](command:consoleLens.copyEntryJson?${copyArg})` : '') +
-          ` · [Ver logs de este archivo](command:consoleLens.filterViewerByFile?${fileArg}) · [Ver esta entrada en el viewer](command:consoleLens.openViewerAtEntry?${entryArg})\n`
+        `\n---\n\n$(copy) [Copiar valor](command:mlog.copyEntryValue?${copyArg})` +
+          (latestPretty ? ` &nbsp;·&nbsp; $(json) [Copiar JSON](command:mlog.copyEntryJson?${copyArg})` : '') +
+          ` &nbsp;·&nbsp; $(filter) [Filtrar archivo](command:mlog.filterViewerByFile?${fileArg}) &nbsp;·&nbsp; $(output) [Ver en MLog Viewer](command:mlog.openViewerAtEntry?${entryArg})\n`
       );
 
       const isError = isErrorEntry(latest);
@@ -361,7 +378,7 @@ export class DecorationManager implements vscode.Disposable {
         hoverMessage: md,
         renderOptions: {
           after: {
-            contentText: latestNet ? `  📡 ${preview}` : `  ◀ ${preview}`,
+            contentText: `  ${preview}`,
             color: finalColor,
             fontStyle: showDim ? 'italic' : 'italic'
           }
@@ -385,9 +402,11 @@ export class DecorationManager implements vscode.Disposable {
       const end = new vscode.Position(line, doc.lineAt(line).text.length);
       const lpMd = new vscode.MarkdownString();
       lpMd.isTrusted = true;
-      lpMd.appendMarkdown(`**MLog** ${lp.type}point: \`${escapeMd(lp.expr)}\`${lp.condition ? ' **if** `' + escapeMd(lp.condition) + '`' : ''}${lp.label ? ' — ' + escapeMd(lp.label) : ''}\n\n`);
+      lpMd.supportHtml = true;
+      lpMd.supportThemeIcons = true;
+      lpMd.appendMarkdown(`### <span style="color:${logColor};">◇</span> MLog ${lp.type}point\n\n\`${escapeMd(lp.expr)}\`${lp.condition ? '\n\n**Condición:** `' + escapeMd(lp.condition) + '`' : ''}${lp.label ? '\n\n**Etiqueta:** ' + escapeMd(lp.label) : ''}${lp.pair ? '\n\n**Par:** `' + escapeMd(lp.pair) + '` (' + lp.role + ')' : ''}\n\n---\n\n`);
       const lpArg = encodeURIComponent(JSON.stringify([lp.id]));
-      lpMd.appendMarkdown(`[Editar](command:consoleLens.editLogpoint?${lpArg}) · [Eliminar](command:consoleLens.removeLogpointById?${lpArg})`);
+      lpMd.appendMarkdown(`$(edit) [Editar](command:mlog.editLogpoint?${lpArg}) &nbsp;·&nbsp; $(trash) [Eliminar](command:mlog.removeLogpointById?${lpArg})`);
       lpOpts.push({
         range: new vscode.Range(end, end),
         hoverMessage: lpMd,

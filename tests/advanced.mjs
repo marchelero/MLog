@@ -7,11 +7,11 @@ import * as crypto from 'crypto';
 import * as assert from 'assert';
 import { fileURLToPath } from 'url';
 
-for (const k of ['NODE_OPTIONS','CONSOLE_LENS','CONSOLE_LENS_PROJECT','CONSOLE_LENS_TOOL','CONSOLE_LENS_NETWORK','CONSOLE_LENS_LOGPOINTS','CONSOLE_LENS_CDP','CONSOLE_LENS_BROWSER','CONSOLE_LENS_CONFIG','CONSOLE_LENS_REQUESTS','CONSOLE_LENS_DB']) delete process.env[k];
+for (const k of ['NODE_OPTIONS','MLOG','MLOG_PROJECT','MLOG_TOOL','MLOG_NETWORK','MLOG_LOGPOINTS','MLOG_CDP','MLOG_BROWSER','MLOG_CONFIG','MLOG_REQUESTS','MLOG_DB']) delete process.env[k];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hook = path.join(root, 'packages/runtime/hook.cjs');
 const cli = path.join(root, 'packages/runtime/cli.cjs');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-adv-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-adv-'));
 
 // 1. DB + OTel + route + custom redaction
 const proj = path.join(tmp, 'proj');
@@ -49,10 +49,10 @@ const res = spawnSync(process.execPath, ['--require', hook, app], {
   cwd: proj,
   env: {
     ...process.env,
-    CONSOLE_LENS_HOME: advHome,
-    CONSOLE_LENS_CDP: '0',
-    CONSOLE_LENS_BROWSER: '0',
-    CONSOLE_LENS_CONFIG: JSON.stringify({ redactPatterns: [{ regex: 'CUSTOM-\\d+', replacement: '[CUSTOM]' }], redactKeys: ['customKey'] })
+    MLOG_HOME: advHome,
+    MLOG_CDP: '0',
+    MLOG_BROWSER: '0',
+    MLOG_CONFIG: JSON.stringify({ redactPatterns: [{ regex: 'CUSTOM-\\d+', replacement: '[CUSTOM]' }], redactKeys: ['customKey'] })
   },
   encoding: 'utf8',
   timeout: 15000
@@ -95,27 +95,27 @@ const mkErr = (msg, ts) => JSON.stringify({ v: 1, ts: ts || Date.now(), project:
 fs.writeFileSync(chkLog, mkErr('Error: timeout 123 at /x') + '\n' + JSON.stringify({ v: 1, ts: Date.now(), project: chkProj, kind: 'log', level: 'log', text: 'ok', args: ['ok'], file: path.join(chkProj, 'a.js'), line: 2 }) + '\n');
 const baseline = path.join(tmp, 'baseline.json');
 const bundle = path.join(tmp, 'report.html');
-let r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--baseline', baseline, '--update-baseline', baseline, '--bundle', bundle, '--json'], { env: { ...process.env, CONSOLE_LENS_HOME: chkHome }, encoding: 'utf8' });
+let r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--baseline', baseline, '--update-baseline', baseline, '--bundle', bundle, '--json'], { env: { ...process.env, MLOG_HOME: chkHome }, encoding: 'utf8' });
 assert.strictEqual(r.status, 1, 'first check fails without baseline entries');
 let out = JSON.parse(r.stdout);
 assert.strictEqual(out.errors, 1);
 assert.ok(fs.existsSync(baseline), 'baseline written');
 assert.ok(fs.existsSync(bundle) && fs.readFileSync(bundle, 'utf8').includes('MLog Report'), 'HTML bundle written');
-r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--baseline', baseline, '--json'], { env: { ...process.env, CONSOLE_LENS_HOME: chkHome }, encoding: 'utf8' });
+r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--baseline', baseline, '--json'], { env: { ...process.env, MLOG_HOME: chkHome }, encoding: 'utf8' });
 assert.strictEqual(r.status, 0, 'second check passes with baseline: ' + r.stdout);
 assert.strictEqual(JSON.parse(r.stdout).newErrors, 0);
 fs.appendFileSync(chkLog, '\n' + mkErr('Error: brand new failure 456 at /y') + '\n');
-r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--baseline', baseline, '--json'], { env: { ...process.env, CONSOLE_LENS_HOME: chkHome }, encoding: 'utf8' });
+r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--baseline', baseline, '--json'], { env: { ...process.env, MLOG_HOME: chkHome }, encoding: 'utf8' });
 assert.strictEqual(r.status, 1, 'new error fails baseline check');
 assert.strictEqual(JSON.parse(r.stdout).newErrors, 1);
-r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--patterns', 'timeout,new failure', '--json'], { env: { ...process.env, CONSOLE_LENS_HOME: chkHome }, encoding: 'utf8' });
+r = spawnSync(process.execPath, [cli, 'check', '--project', chkProj, '--patterns', 'timeout,new failure', '--json'], { env: { ...process.env, MLOG_HOME: chkHome }, encoding: 'utf8' });
 assert.strictEqual(r.status, 1, 'pattern match fails check');
 assert.ok(JSON.parse(r.stdout).patterns.length >= 2);
 const hookMjs = path.join(root, 'packages/runtime/hook.mjs');
 const mjsApp = path.join(tmp, 'esm-app.mjs');
 fs.writeFileSync(mjsApp, "console.log('from esm import hook');\n");
 const esmHome = path.join(tmp, 'home-esm');
-r = spawnSync(process.execPath, ['--import', hookMjs, mjsApp], { cwd: tmp, env: { ...process.env, CONSOLE_LENS_HOME: esmHome, CONSOLE_LENS_CDP: '0', CONSOLE_LENS_BROWSER: '0' }, encoding: 'utf8' });
+r = spawnSync(process.execPath, ['--import', hookMjs, mjsApp], { cwd: tmp, env: { ...process.env, MLOG_HOME: esmHome, MLOG_CDP: '0', MLOG_BROWSER: '0' }, encoding: 'utf8' });
 assert.strictEqual(r.status, 0, 'ESM --import preload works: ' + r.stderr);
 const esmFile = path.join(esmHome, 'projects', fs.readdirSync(path.join(esmHome, 'projects')).find((f) => f.endsWith('.jsonl')));
 assert.ok(fs.readFileSync(esmFile, 'utf8').includes('from esm import hook'), 'ESM log captured');

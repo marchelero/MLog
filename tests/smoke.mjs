@@ -7,15 +7,15 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 
-for (const k of ['NODE_OPTIONS','CONSOLE_LENS','CONSOLE_LENS_PROJECT','CONSOLE_LENS_TOOL','CONSOLE_LENS_NETWORK','CONSOLE_LENS_LOGPOINTS','CONSOLE_LENS_CDP','CONSOLE_LENS_BROWSER','CONSOLE_LENS_CONFIG','CONSOLE_LENS_REQUESTS','CONSOLE_LENS_DB']) delete process.env[k];
+for (const k of ['NODE_OPTIONS','MLOG','MLOG_PROJECT','MLOG_TOOL','MLOG_NETWORK','MLOG_LOGPOINTS','MLOG_CDP','MLOG_BROWSER','MLOG_CONFIG','MLOG_REQUESTS','MLOG_DB']) delete process.env[k];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-test-'));
+const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-test-'));
 const sample = path.join(root, 'examples', 'sample-app', 'app.js');
 
 function run(args, env, cwd) {
   return spawnSync(process.execPath, args, {
     cwd: cwd || path.join(root, 'examples', 'sample-app'),
-    env: { ...process.env, CONSOLE_LENS_CDP: '0', CONSOLE_LENS_HOME: tmpHome, ...env },
+    env: { ...process.env, MLOG_CDP: '0', MLOG_HOME: tmpHome, ...env },
     encoding: 'utf8',
     timeout: 15000
   });
@@ -51,8 +51,8 @@ assert.strictEqual(ctrl.args[1].t, 'error');
 console.log('PASS runtime hook:', entries.length, 'entries');
 
 // 2. CLI runner
-const cliHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-cli-'));
-res = run([path.join(root, 'packages/runtime/cli.cjs'), '--tool', 'smoke', '--', process.execPath, sample], { CONSOLE_LENS_HOME: cliHome });
+const cliHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-cli-'));
+res = run([path.join(root, 'packages/runtime/cli.cjs'), '--tool', 'smoke', '--', process.execPath, sample], { MLOG_HOME: cliHome });
 assert.strictEqual(res.status, 1);
 const cliFiles = fs.readdirSync(path.join(cliHome, 'projects'));
 const cliEntries = fs
@@ -62,18 +62,18 @@ const cliEntries = fs
   .map((l) => JSON.parse(l));
 assert.ok(cliEntries.every((e) => e.tool === 'smoke'), 'tool label applied');
 // CLI with "--" as first argument
-const cliHome2 = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-cli2-'));
-res = run([path.join(root, 'packages/runtime/cli.cjs'), '--', process.execPath, sample], { CONSOLE_LENS_HOME: cliHome2 });
+const cliHome2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-cli2-'));
+res = run([path.join(root, 'packages/runtime/cli.cjs'), '--', process.execPath, sample], { MLOG_HOME: cliHome2 });
 assert.strictEqual(res.status, 1, 'cli -- form should run the app');
 assert.ok(fs.readdirSync(path.join(cliHome2, 'projects')).some((f) => f.endsWith('.jsonl')), 'cli -- form writes logs');
 fs.rmSync(cliHome2, { recursive: true, force: true });
 console.log('PASS cli runner:', cliEntries.length, 'entries');
 
 // 2a. console.trace captures clean user stack
-const trHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-trace-'));
+const trHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-trace-'));
 const trScript = path.join(trHome, 'trace-app.js');
 fs.writeFileSync(trScript, "function inner() {\n  console.trace('marca');\n}\ninner();\n");
-res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), trScript], { CONSOLE_LENS_HOME: trHome }, trHome);
+res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), trScript], { MLOG_HOME: trHome }, trHome);
 assert.strictEqual(res.status, 0, 'trace app exits cleanly');
 const trFiles = fs.readdirSync(path.join(trHome, 'projects')).filter((f) => f.endsWith('.jsonl'));
 const trEntries = fs.readFileSync(path.join(trHome, 'projects', trFiles[0]), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -85,7 +85,7 @@ console.log('PASS console.trace stack');
 fs.rmSync(trHome, { recursive: true, force: true });
 
 // 2b. Logpoints / tracepoints via inspector
-const lpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-lp-'));
+const lpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-lp-'));
 fs.writeFileSync(
   path.join(lpHome, 'logpoints.json'),
   JSON.stringify({
@@ -96,7 +96,7 @@ fs.writeFileSync(
     ]
   })
 );
-res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), sample], { CONSOLE_LENS_HOME: lpHome });
+res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), sample], { MLOG_HOME: lpHome });
 assert.strictEqual(res.status, 1);
 const lpFiles = fs.readdirSync(path.join(lpHome, 'projects')).filter((f) => f.endsWith('.jsonl'));
 const lpEntries = fs
@@ -111,7 +111,7 @@ console.log('PASS logpoints:', lpEntries.filter((e) => e.logpoint).length, 'hits
 fs.rmSync(lpHome, { recursive: true, force: true });
 
 // 2c. Network request logging
-const netHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-net-'));
+const netHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-net-'));
 const netScript = path.join(netHome, 'net-app.js');
 fs.writeFileSync(
   netScript,
@@ -130,7 +130,7 @@ server.listen(0, async () => {
   server.close();
 });`
 );
-res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), netScript], { CONSOLE_LENS_HOME: netHome }, netHome);
+res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), netScript], { MLOG_HOME: netHome }, netHome);
 assert.strictEqual(res.status, 0, 'network test app exits cleanly');
 const netFiles = fs.readdirSync(path.join(netHome, 'projects')).filter((f) => f.endsWith('.jsonl'));
 const netEntries = fs
@@ -155,7 +155,7 @@ fs.rmSync(netHome, { recursive: true, force: true });
 // 3. MCP server (bundled) handshake + tools/list + tools/call
 const mcpPath = path.join(root, 'packages/mcp/dist/server.cjs');
 assert.ok(fs.existsSync(mcpPath), 'mcp bundle exists (run npm run build first)');
-const mcp = spawn(process.execPath, [mcpPath], { env: { ...process.env, CONSOLE_LENS_HOME: tmpHome }, stdio: ['pipe', 'pipe', 'pipe'] });
+const mcp = spawn(process.execPath, [mcpPath], { env: { ...process.env, MLOG_HOME: tmpHome }, stdio: ['pipe', 'pipe', 'pipe'] });
 let out = '';
 let err = '';
 mcp.stdout.on('data', (d) => (out += d.toString()));
@@ -164,9 +164,9 @@ const send = (obj) => mcp.stdin.write(JSON.stringify(obj) + '\n');
 send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'smoke', version: '0.1.0' } } });
 send({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
 send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'console_lens_logs', arguments: { limit: 50, sinceMinutes: 0 } } });
-send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'console_lens_query', arguments: { query: 'text:"Hola mundo"', limit: 20 } } });
-send({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'console_lens_explain_error', arguments: {} } });
+send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'mlog_logs', arguments: { limit: 50, sinceMinutes: 0 } } });
+send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'mlog_query', arguments: { query: 'text:"Hola mundo"', limit: 20 } } });
+send({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'mlog_explain_error', arguments: {} } });
 await new Promise((r) => setTimeout(r, 1500));
 mcp.kill();
 const responses = out
@@ -176,7 +176,7 @@ const responses = out
 const listResp = responses.find((r) => r.id === 2);
 assert.ok(listResp && listResp.result && listResp.result.tools, 'tools/list response; stderr=' + err);
 const names = listResp.result.tools.map((t) => t.name);
-for (const n of ['console_lens_logs', 'console_lens_errors', 'console_lens_projects', 'console_lens_clear', 'console_lens_runtimeErrors', 'console_lens_runtimeLogs', 'console_lens_runtimeLogsByLocation', 'console_lens_runtimeLogsAndErrors', 'console_lens_runtimeErrorByLocation', 'console_lens_runtimeErrorById', 'console_lens_query', 'console_lens_explain_error']) assert.ok(names.includes(n), 'tool ' + n);
+for (const n of ['mlog_logs', 'mlog_errors', 'mlog_projects', 'mlog_clear', 'mlog_runtimeErrors', 'mlog_runtimeLogs', 'mlog_runtimeLogsByLocation', 'mlog_runtimeLogsAndErrors', 'mlog_runtimeErrorByLocation', 'mlog_runtimeErrorById', 'mlog_query', 'mlog_explain_error']) assert.ok(names.includes(n), 'tool ' + n);
 const callResp = responses.find((r) => r.id === 3);
 assert.ok(callResp && callResp.result && callResp.result.content && callResp.result.content[0].text.includes('Hola mundo'), 'logs tool returns captured log');
 const queryResp = responses.find((r) => r.id === 4);
@@ -187,10 +187,10 @@ assert.ok(explainResp.result.content[0].text.includes('boom no capturado'), 'exp
 console.log('PASS mcp server:', names.join(', '), '(+ query/explain)');
 
 // 3b. Logs from processes/files outside the project are ignored (e.g. global CLI tools like ng)
-const extHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-ext-'));
+const extHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-ext-'));
 const extScript = path.join(extHome, 'global-cli.js');
 fs.writeFileSync(extScript, "console.log('#compdef ng\\n###-begin-ng-completions-###');\n");
-res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), extScript], { CONSOLE_LENS_HOME: extHome }, path.join(root, 'examples', 'sample-app'));
+res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), extScript], { MLOG_HOME: extHome }, path.join(root, 'examples', 'sample-app'));
 assert.strictEqual(res.status, 0, 'external script exits cleanly');
 const extLogDir = path.join(extHome, 'projects');
 const extEntries = fs.existsSync(extLogDir)
@@ -201,9 +201,9 @@ console.log('PASS external file filter:', extEntries.length, 'entries kept');
 fs.rmSync(extHome, { recursive: true, force: true });
 
 // 4. V8 coverage generation (NODE_V8_COVERAGE consumed by the extension)
-const covDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-cov-'));
-const covHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-covhome-'));
-res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), sample], { CONSOLE_LENS_HOME: covHome, NODE_V8_COVERAGE: covDir });
+const covDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-cov-'));
+const covHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-covhome-'));
+res = run(['--require', path.join(root, 'packages/runtime/hook.cjs'), sample], { MLOG_HOME: covHome, NODE_V8_COVERAGE: covDir });
 const covFiles = fs.readdirSync(covDir).filter((f) => f.endsWith('.json'));
 assert.ok(covFiles.length >= 1, 'V8 coverage file generated');
 const covAll = covFiles.flatMap((f) => {
@@ -216,13 +216,13 @@ fs.rmSync(covHome, { recursive: true, force: true });
 
 // 5. Browser collector + Vite plugin
 const cryptoMod = await import('crypto');
-const brHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-browser-'));
+const brHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-browser-'));
 const brProject = path.join(root, 'examples', 'sample-app');
 const brScript = path.join(brHome, 'vite-like.js');
 fs.writeFileSync(brScript, "setTimeout(() => {}, 2500);\n");
 const brChild = spawn(process.execPath, ['--require', path.join(root, 'packages/runtime/hook.cjs'), brScript], {
   cwd: brProject,
-  env: { ...process.env, CONSOLE_LENS_CDP: '0', CONSOLE_LENS_HOME: brHome, CONSOLE_LENS_PROJECT: brProject, CONSOLE_LENS_TOOL: 'vite' },
+  env: { ...process.env, MLOG_CDP: '0', MLOG_HOME: brHome, MLOG_PROJECT: brProject, MLOG_TOOL: 'vite' },
   stdio: 'ignore'
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -248,10 +248,10 @@ assert.strictEqual(brResp.status, 200, 'collector accepts valid token');
 const badResp = await fetch('http://127.0.0.1:' + brCfg.port + '/collect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'bad', entries: [] }) });
 assert.strictEqual(badResp.status, 403, 'collector rejects invalid token');
 // Vite plugin injection
-const vitePlugin = require(path.join(root, 'packages/vite-plugin/console-lens-vite.cjs'))({ projectDir: brProject, homeDir: brHome });
+const vitePlugin = require(path.join(root, 'packages/vite-plugin/mlog-vite.cjs'))({ projectDir: brProject, homeDir: brHome });
 const tx = vitePlugin.transformIndexHtml('<html><head></head><body></body></html>');
-assert.ok(tx && Array.isArray(tx.tags) && tx.tags.some((t) => String(t.children || '').includes('__CONSOLE_LENS_CONFIG')), 'vite plugin injects config');
-assert.ok(tx.tags.some((t) => String(t.children || '').includes('__console_lens_browser_hook')), 'vite plugin injects browser hook');
+assert.ok(tx && Array.isArray(tx.tags) && tx.tags.some((t) => String(t.children || '').includes('__MLOG_CONFIG')), 'vite plugin injects config');
+assert.ok(tx.tags.some((t) => String(t.children || '').includes('__mlog_browser_hook')), 'vite plugin injects browser hook');
 await sleep(300);
 brChild.kill('SIGTERM');
 const brLog = path.join(brHome, 'projects', brId + '.jsonl');

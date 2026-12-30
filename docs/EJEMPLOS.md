@@ -1,6 +1,6 @@
-# Ejemplos de Console Lens
+# Ejemplos de MLog
 
-Todos se ejecutan desde la raíz del repo (`/home/marcelo/dev/console-ninja-clone`):
+Todos se ejecutan desde la raíz del repo (`/home/marcelo/dev/mlog`):
 
 ```bash
 node packages/runtime/cli.cjs --project examples/<ejemplo> -- node examples/<ejemplo>/app.js
@@ -31,7 +31,7 @@ Entradas registradas en el JSONL y visibles en el editor / Log Viewer / panel Ou
 [network] HTTP GET https://jsonplaceholder.typicode.com/posts/999999 404 234.4ms
 [warn]    GET /posts/999999 -> respuesta 404
 [log]     GET a un dominio inexistente (fallo de red):
-[network] HTTP GET https://dominio-inexistente-console-lens.invalid/api failed after 40.5ms: fetch failed
+[network] HTTP GET https://dominio-inexistente-mlog.invalid/api failed after 40.5ms: fetch failed
 [error]   Fallo de red controlado: TypeError: fetch failed (+ stack)
 [time]    timer api-consumer: 857.329ms
 [info]    Fin del ejemplo de consumo de API.
@@ -41,7 +41,7 @@ En el editor:
 - La línea de `console.log('Post #1 recibido:', post)` muestra inline `◀ Post #1 recibido: {userId: 1, id: 1, ...}`; hover muestra detalles + stack.
 - El viewer permite expandir/colapsar el objeto del post, filtrar nivel `network` para ver solo los GET, o buscar `404`.
 - Seleccionando dos entradas en el viewer → **Comparar seleccionados** abre un diff side-by-side.
-- El panel Output (canal **Console Lens**) muestra el resumen y todas las entradas en orden cronológico.
+- El panel Output (canal **MLog**) muestra el resumen y todas las entradas en orden cronológico.
 
 ## Notas
 - El ejemplo `api-consumer` requiere internet para llegar a `jsonplaceholder.typicode.com` (API pública, sin key).

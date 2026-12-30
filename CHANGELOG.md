@@ -1,36 +1,15 @@
-# Changelog — MLog
+# Changelog
 
-## 0.2.0 (2026-12-30)
-### Seguridad
-- Permisos `700` en directorios de datos y `600` en logs/estado (`~/.console-lens`).
-- Redacción ampliada: headers sensibles (`x-api-key`, `x-auth-token`, `proxy-authorization`, `x-session-id`, etc.) y tokens en query strings (`?token=`, `?api_key=`, ...).
-- Collector del navegador: CORS restringido a orígenes locales o `allowedHosts` configurados (sin `*` por defecto para orígenes remotos).
-- `browserUrlToLocal` restringido a rutas dentro del proyecto (sin `file://` arbitrario).
-- CDP ahora es **opt-in** (`consoleLens.cdpAutoDetect` default `false`).
-- Hook con activación perezosa: scripts globales fuera del proyecto (p. ej. `ng` en node_modules) ya no se instrumentan.
+## 0.3.0
+- Settings migrated to `mlog.*` with automatic legacy `mlog.*` migration and read fallback; `extension.ts` split (`config.ts`, `envConfig.ts`).
+- Observability: Redis/ioredis, Mongoose/MongoDB, Knex capture; GraphQL and gRPC capture; OTLP HTTP log export (`MLOG_OTLP_ENDPOINT`); outgoing `traceparent` propagation on `fetch`; `.mlog.json` profiles (`profiles.<env>`), `redactPaths` (JSONPath-like), per-project retention.
+- Browser: CDP `Page.captureScreenshot` saved to `~/.mlog/screenshots/` on uncaught browser exceptions and shown in the Log Viewer; snapshot DOM rendered in a sandboxed iframe; React/Vue `componentStack` captured by browser hook; browser test names (`window.__mlog_testName`) for Cypress/Playwright.
+- Testing/CI: Jest + Vitest custom reporters (`packages/runtime/jest-reporter.cjs`, `vitest-reporter.mjs`), Playwright `tagPage`, Cypress support helper, official GitHub Action `.github/actions/mlog-check`, `mlog watch`, `mlog doctor`, `mlog explain` (optional LLM via `MLOG_AI_ENDPOINT/KEY/MODEL`), `mlog install|update|uninstall`.
+- AI: `/investigate` chat participant optionally augments analysis with an OpenAI-compatible LLM.
+- Security/perf/docs: lazy hook activation for external CLIs, buffered log writes, permissions 700/600, restricted CORS/`browserUrlToLocal`, header/URL redaction, CI typecheck, docs (`docs/MANUAL.md`, `docs/PUBLISHING.md`, `docs/DENO_BUN_WSL.md`).
 
-### Rendimiento
-- `writeEntry` bufferizado (cola + flush cada 40ms, inmediato en errores, flush en `exit`).
-- Log Viewer: paginación (300/500/1000/todas), caché de JSON por entrada, debounce en filtros.
-- Decoraciones: debounce en refresh por cambios.
-- Hook: soporte de aliases `MLOG_HOME`, `MLOG_PROJECT`, `MLOG_TOOL`, `MLOG_CONFIG`, `MLOG_CDP`, `MLOG_DISABLED`.
-
-### Correcciones
-- `installCli` copia `hook.cjs` junto a `cli.cjs`; wrappers `mlog`, `mlog-run`, `console-lens`, `console-lens-run` funcionan.
-- `cli.cjs` busca el hook en `__dirname`, carpeta padre, `~/.console-lens` y `~/.mlog`.
-- `vitest-setup.mjs` importa `expect`; `playwright-setup.cjs` ya no falla si falta `@playwright/test` (peer opcional).
-
-### Nuevas features
-- Snapshot DOM y React `componentStack` en errores de navegador (browser hook + collector + visor).
-- Source maps aplicados también a stacks de navegador con archivos locales.
-- CLI instalador: `mlog install [--vsix]`, `mlog update`, `mlog uninstall [--extension]`.
-- CI ejecuta `npm run typecheck` y `npm ci`.
-- `npm test` incluye `tests/unit.mjs` (seguridad, aliases, permisos, lazy, metadata).
-
-### Limpieza
-- Setting muerto `consoleLens.autoLogReturns` eliminado.
-- Comandos secundarios ocultos de la Command Palette (siguen disponibles vía keybindings/API/status menu).
-- MCP tools legacy marcados como alias; se recomienda `console_lens_runtime*`, `console_lens_query`, `console_lens_explain_error`.
+## 0.2.0
+- Network endpoint 📡 details (request/response headers+body), DB/OTel/route capture, CLI check/tail/install, snapshot DOM, security hardening, viewer pagination/debounce, unit tests, CI.
 
 ## 0.1.0
-- Versión inicial: hook runtime, extensión VS Code/Antigravity, MCP, plugins Vite/Webpack/Next/Nuxt, captura de red/DB/OTel/WS/SSE/CDP, logpoints, coverage, chat/LM tools, endpoints 📡 con request/response.
+- Initial MLog: runtime hook, VS Code extension, MCP server, browser plugins, logpoints, coverage, tests.

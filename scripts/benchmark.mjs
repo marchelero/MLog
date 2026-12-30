@@ -12,7 +12,7 @@ const app = path.join(tmp, 'bench-app.js');
 const N = Number(process.env.BENCH_LOGS || 5000);
 fs.writeFileSync(app, `const N = ${N};\nconst t0 = process.hrtime.bigint();\nfor (let i = 0; i < N; i++) console.log('log line', i, { i, ok: true });\nconst ms = Number(process.hrtime.bigint() - t0) / 1e6;\nprocess.stdout.write('LOOP_MS=' + ms.toFixed(2) + '\\n');\n`);
 function run(withHook) {
-  const env = { ...process.env, CONSOLE_LENS_HOME: path.join(tmp, 'home'), CONSOLE_LENS_CDP: '0', CONSOLE_LENS_BROWSER: '0', CONSOLE_LENS_NETWORK: '0' };
+  const env = { ...process.env, MLOG_HOME: path.join(tmp, 'home'), MLOG_CDP: '0', MLOG_BROWSER: '0', MLOG_NETWORK: '0' };
   const args = withHook ? ['--require', hook, app] : [app];
   const res = spawnSync(process.execPath, args, { env, encoding: 'utf8', timeout: 60000 });
   if (res.status !== 0) throw new Error('bench failed: ' + res.stderr);

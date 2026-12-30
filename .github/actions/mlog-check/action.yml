@@ -1,0 +1,52 @@
+name: 'MLog Check'
+description: 'Run MLog runtime log checks, fail on new errors/patterns and upload an HTML report'
+inputs:
+  project:
+    description: 'Project directory'
+    required: false
+    default: '.'
+  since:
+    description: 'Time window (e.g. 10m, 2h)'
+    required: false
+    default: '0'
+  baseline:
+    description: 'Baseline JSON path (mlog-baseline.json)'
+    required: false
+    default: 'mlog-baseline.json'
+  update-baseline:
+    description: 'Create/update baseline instead of comparing (true/false)'
+    required: false
+    default: 'false'
+  patterns:
+    description: 'Comma-separated regex patterns that fail the check'
+    required: false
+    default: ''
+  bundle:
+    description: 'Output HTML report path'
+    required: false
+    default: 'mlog-report.html'
+  cli:
+    description: 'Path to cli.cjs (defaults to this repository action)'
+    required: false
+    default: ''
+runs:
+  using: 'composite'
+  steps:
+    - shell: bash
+      run: |
+        CLI="${{ inputs.cli }}"
+        if [ -z "$CLI" ]; then CLI="$GITHUB_ACTION_PATH/../../../packages/runtime/cli.cjs"; fi
+        ARGS="check --project ${{ inputs.project }} --since ${{ inputs.since }} --bundle ${{ inputs.bundle }}"
+        if [ -n "${{ inputs.patterns }}" ]; then ARGS="$ARGS --patterns ${{ inputs.patterns }}"; fi
+        if [ "${{ inputs.update-baseline }}" = "true" ]; then
+          ARGS="$ARGS --update-baseline ${{ inputs.baseline }}"
+        else
+          ARGS="$ARGS --baseline ${{ inputs.baseline }}"
+        fi
+        node "$CLI" $ARGS
+    - if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: mlog-report
+        path: ${{ inputs.bundle }}
+        if-no-files-found: ignore

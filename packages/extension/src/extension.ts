@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getConfig } from './config';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -12,140 +13,11 @@ import { addOrReplaceLogpoint, loadLogpoints, Logpoint, LogpointType, logpointsF
 import { findFunctionSites, insertAutoLog, removeAutoLogs, AUTO_LOG_MARKER } from './autolog';
 import { registerChatParticipant } from './chat';
 import { syncVscodeBreakpoints } from './vscodeBreakpoints';
+import { applyTerminalEnv, homeBinDir, hookPath, installCli, loadProjectConfig } from './envConfig';
+import { migrateLegacySettings } from './config';
+import { buildCurl } from './curl';
 
 let store: LogStore | undefined;
-
-function hookPath(context: vscode.ExtensionContext): string {
-  return path.join(context.extensionPath, 'dist', 'hook.cjs');
-}
-
-function homeBinDir(): string {
-  return path.join(homeDir(), 'bin');
-}
-
-function installCli(context: vscode.ExtensionContext): string[] {
-  const bin = homeBinDir();
-  fs.mkdirSync(bin, { recursive: true });
-  const src = path.join(context.extensionPath, 'dist', 'cli.cjs');
-  const target = path.join(bin, 'cli.cjs');
-  fs.copyFileSync(src, target);
-  try {
-    const hookSrc = path.join(context.extensionPath, 'dist', 'hook.cjs');
-    if (fs.existsSync(hookSrc)) {
-      fs.copyFileSync(hookSrc, path.join(bin, 'hook.cjs'));
-      fs.chmodSync(path.join(bin, 'hook.cjs'), 0o600);
-    }
-  } catch {}
-  try { fs.chmodSync(bin, 0o700); fs.chmodSync(target, 0o600); } catch {}
-  const script = '#!/bin/sh\nexec node "' + target.replace(/"/g, '\\"') + '" "$@"\n';
-  const written: string[] = [];
-  for (const name of ['mlog', 'mlog-run', 'console-lens', 'console-lens-run']) {
-    const p = path.join(bin, name);
-    fs.writeFileSync(p, script);
-    fs.chmodSync(p, 0o755);
-    written.push(p);
-  }
-  return written;
-}
-
-
-function loadProjectConfig(): any {
-  try {
-    const folders = vscode.workspace.workspaceFolders || [];
-    if (!folders.length) return {};
-    const file = path.join(folders[0].uri.fsPath, '.mlog.json');
-    if (!fs.existsSync(file)) return {};
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function applyTerminalEnv(context: vscode.ExtensionContext): void {
-  const cfg = vscode.workspace.getConfiguration('consoleLens');
-  const enabled = cfg.get<boolean>('autoInjectTerminalEnv', true);
-  const collection = context.environmentVariableCollection;
-  if (!enabled) {
-    collection.description = 'MLog hook (disabled)';
-    collection.clear();
-    return;
-  }
-  const hp = hookPath(context);
-  const captureNetwork = cfg.get<boolean>('captureNetwork', true);
-  const coverageEnabled = cfg.get<boolean>('coverageEnabled', true);
-  collection.description = 'MLog runtime hook';
-  collection.persistent = true;
-  collection.replace('CONSOLE_LENS', '1');
-  collection.replace('MLOG', '1');
-  collection.replace('MLOG_HOME', homeDir());
-  collection.replace('CONSOLE_LENS_NETWORK', captureNetwork ? '1' : '0');
-  const folders = vscode.workspace.workspaceFolders || [];
-  if (folders.length === 1) {
-    collection.replace('CONSOLE_LENS_PROJECT', folders[0].uri.fsPath);
-    collection.replace('MLOG_PROJECT', folders[0].uri.fsPath);
-  } else {
-    try {
-      (collection as any).delete?.('CONSOLE_LENS_PROJECT');
-    } catch {}
-  }
-  if (coverageEnabled) {
-    try {
-      fs.mkdirSync(coverageDir(), { recursive: true });
-    } catch {}
-    collection.replace('NODE_V8_COVERAGE', coverageDir());
-  } else {
-    try {
-      (collection as any).delete?.('NODE_V8_COVERAGE');
-    } catch {}
-  }
-  const installBin = cfg.get<boolean>('installBinToPath', false);
-  if (installBin) {
-    try {
-      collection.prepend('PATH', path.join(homeBinDir(), ''));
-    } catch {}
-  }
-  const ignoreFiles = cfg.get<string[]>('ignoreFiles', []);
-  const ignoreLevels = cfg.get<string[]>('ignoreLevels', []);
-  const pc = loadProjectConfig();
-  const pcArr = (k: string, fallback: any[]) => (Array.isArray(pc[k]) ? pc[k] : fallback);
-  const hookConfig = {
-    ignoreFiles: pc.ignoreFiles !== undefined ? pc.ignoreFiles : Array.isArray(ignoreFiles) ? ignoreFiles : [],
-    ignoreLevels: pc.ignoreLevels !== undefined ? pc.ignoreLevels : Array.isArray(ignoreLevels) ? ignoreLevels : [],
-    maxTextLength: pc.maxTextLength !== undefined ? pc.maxTextLength : cfg.get<number>('maxTextLength', 60000),
-    maxStringLength: pc.maxStringLength !== undefined ? pc.maxStringLength : cfg.get<number>('maxStringLength', 10000),
-    maxLogBytes: Math.max(1, pc.maxLogMB !== undefined ? Number(pc.maxLogMB) : cfg.get<number>('maxLogMB', 50)) * 1024 * 1024,
-    redact: pc.redact !== undefined ? !!pc.redact : cfg.get<boolean>('redact', true),
-    redactEmails: pc.redactEmails !== undefined ? !!pc.redactEmails : cfg.get<boolean>('redactEmails', true),
-    redactPatterns: pcArr('redactPatterns', []),
-    redactKeys: pcArr('redactKeys', []),
-    sampleRate: pc.sampleRate !== undefined ? pc.sampleRate : cfg.get<number>('sampleRate', 1),
-    maxPerSecond: pc.maxPerSecond !== undefined ? pc.maxPerSecond : cfg.get<number>('maxPerSecond', 0)
-  };
-  const cfgJson = JSON.stringify(hookConfig);
-  collection.replace('CONSOLE_LENS_CONFIG', cfgJson);
-  collection.replace('MLOG_CONFIG', cfgJson);
-  const dbEnv = pc.captureDb !== undefined ? (pc.captureDb ? '1' : '0') : cfg.get<boolean>('captureDb', true) ? '1' : '0';
-  collection.replace('CONSOLE_LENS_DB', dbEnv);
-  collection.replace('MLOG_DB', dbEnv);
-  collection.replace('CONSOLE_LENS_REQUESTS', cfg.get<boolean>('requestCorrelation', true) ? '1' : '0');
-  const cdpEnabled = cfg.get<boolean>('cdpAutoDetect', false);
-  collection.replace('CONSOLE_LENS_CDP', cdpEnabled ? String(cfg.get<number>('cdpPort', 9222)) : '0');
-  collection.replace('MLOG_CDP', cdpEnabled ? String(cfg.get<number>('cdpPort', 9222)) : '0');
-  collection.replace('CONSOLE_LENS_BIND_HOST', cfg.get<string>('browserBindHost', '127.0.0.1'));
-  collection.replace('CONSOLE_LENS_PUBLIC_HOST', cfg.get<string>('browserPublicHost', '127.0.0.1'));
-  const allowedHosts = cfg.get<string[]>('allowedHosts', []);
-  collection.replace('CONSOLE_LENS_ALLOWED_HOSTS', (Array.isArray(allowedHosts) ? allowedHosts : []).join(','));
-  collection.replace('CONSOLE_LENS_LOGPOINTS', cfg.get<boolean>('logpointsEnabled', true) ? '1' : '0');
-  collection.replace('CONSOLE_LENS_SVELTE_INSPECT', cfg.get<boolean>('svelteInspect', true) ? '1' : '0');
-  const existing = process.env.NODE_OPTIONS || '';
-  const req = `--require "${hp.replace(/"/g, '\\"')}"`;
-  const parts: string[] = [];
-  if (!existing.includes(hp)) parts.push(req);
-  if (!existing.includes('--enable-source-maps')) parts.push('--enable-source-maps');
-  const next = parts.length ? (existing ? existing + ' ' + parts.join(' ') : parts.join(' ')) : existing;
-  collection.replace('NODE_OPTIONS', next);
-}
 
 function entryLine(e: LogEntry): string {
   let file = e.file || '';
@@ -280,7 +152,7 @@ function buildHar(entries: LogEntry[]): any {
       cache: {},
       timings: { send: 0, wait: dur, receive: 0 },
       serverIPAddress: host.split(':')[0] || '',
-      _consoleLens: { level: e.level, tool: e.tool, file: e.file, line: e.line, protocol: n.protocol || 'http', error: n.error || undefined }
+      _mlog: { level: e.level, tool: e.tool, file: e.file, line: e.line, protocol: n.protocol || 'http', error: n.error || undefined }
     };
   });
   return { log: { version: '1.2', creator, pages: [], entries: harEntries } };
@@ -347,7 +219,7 @@ function registerLmTools(context: vscode.ExtensionContext): void {
   const errorsOnly = (entries: LogEntry[]) => entries.filter((e) => e.kind === 'error' || e.level === 'error' || (e as any).category === 'network' && e.level === 'error');
 
   const definitions: Record<string, { description: string; invoke: (input: any) => vscode.LanguageModelToolResult }> = {
-    consoleLens_runtimeErrors: {
+    mlog_runtimeErrors: {
       description: 'Get runtime errors captured by MLog',
       invoke: (input) => {
         const limit = Math.min(Math.max(Number(input?.limit) || 10, 1), 100);
@@ -355,7 +227,7 @@ function registerLmTools(context: vscode.ExtensionContext): void {
         return makeResult(formatEntries(errs, true));
       }
     },
-    consoleLens_runtimeLogs: {
+    mlog_runtimeLogs: {
       description: 'Get runtime console logs captured by MLog',
       invoke: (input) => {
         const limit = Math.min(Math.max(Number(input?.limit) || 50, 1), 500);
@@ -371,7 +243,7 @@ function registerLmTools(context: vscode.ExtensionContext): void {
         return makeResult(formatEntries(entries.slice(-limit)));
       }
     },
-    consoleLens_runtimeLogsByLocation: {
+    mlog_runtimeLogsByLocation: {
       description: 'Get runtime logs for a specific file and optional line',
       invoke: (input) => {
         const entries = byFile(all(), input?.file);
@@ -380,7 +252,7 @@ function registerLmTools(context: vscode.ExtensionContext): void {
         return makeResult(formatEntries(filtered.slice(-100)));
       }
     },
-    consoleLens_runtimeLogsAndErrors: {
+    mlog_runtimeLogsAndErrors: {
       description: 'Get both runtime logs and errors captured by MLog',
       invoke: (input) => {
         const limit = Math.min(Math.max(Number(input?.limit) || 100, 1), 500);
@@ -392,7 +264,7 @@ function registerLmTools(context: vscode.ExtensionContext): void {
         return makeResult(formatEntries(entries.slice(-limit)));
       }
     },
-    consoleLens_runtimeErrorByLocation: {
+    mlog_runtimeErrorByLocation: {
       description: 'Get runtime errors for a specific file and optional line',
       invoke: (input) => {
         let entries = errorsOnly(byFile(all(), input?.file));
@@ -400,7 +272,7 @@ function registerLmTools(context: vscode.ExtensionContext): void {
         return makeResult(formatEntries(entries.slice(-20), true));
       }
     },
-    consoleLens_runtimeErrorById: {
+    mlog_runtimeErrorById: {
       description: 'Get a runtime error by its timestamp id (or the latest error if omitted)',
       invoke: (input) => {
         const errs = errorsOnly(all());
@@ -544,17 +416,17 @@ function registerCodeLenses(context: vscode.ExtensionContext, decorations: Decor
           const next = site.line + 1 < document.lineCount ? document.lineAt(site.line + 1).text : '';
           const active = next.includes(AUTO_LOG_MARKER);
           if (active) {
-            lenses.push(new vscode.CodeLens(range, { title: '$(check) auto-log', tooltip: 'Quitar auto-log de ' + site.name, command: 'consoleLens.removeAutoLog', arguments: [document.uri, site.line] }));
+            lenses.push(new vscode.CodeLens(range, { title: '$(check) auto-log', tooltip: 'Quitar auto-log de ' + site.name, command: 'mlog.removeAutoLog', arguments: [document.uri, site.line] }));
           } else {
-            lenses.push(new vscode.CodeLens(range, { title: '$(add) auto-log', tooltip: 'Insertar console.log automático al inicio de ' + site.name, command: 'consoleLens.addAutoLog', arguments: [document.uri, site.line] }));
+            lenses.push(new vscode.CodeLens(range, { title: '$(add) auto-log', tooltip: 'Insertar console.log automático al inicio de ' + site.name, command: 'mlog.addAutoLog', arguments: [document.uri, site.line] }));
           }
         }
         // Logpoint lenses
         for (const lp of logpointsForFile(loadLogpoints(), file)) {
           const line = Math.min(Math.max(0, lp.line - 1), Math.max(0, document.lineCount - 1));
           const range = new vscode.Range(line, 0, line, document.lineAt(line).text.length);
-          lenses.push(new vscode.CodeLens(range, { title: `$(debug-breakpoint) ${lp.type}point: ${lp.expr}${lp.condition ? ' if ' + lp.condition : ''}`, tooltip: 'Editar logpoint', command: 'consoleLens.editLogpoint', arguments: [lp.id] }));
-          lenses.push(new vscode.CodeLens(range, { title: '$(trash)', tooltip: 'Eliminar logpoint', command: 'consoleLens.removeLogpointById', arguments: [lp.id] }));
+          lenses.push(new vscode.CodeLens(range, { title: `$(debug-breakpoint) ${lp.type}point: ${lp.expr}${lp.condition ? ' if ' + lp.condition : ''}`, tooltip: 'Editar logpoint', command: 'mlog.editLogpoint', arguments: [lp.id] }));
+          lenses.push(new vscode.CodeLens(range, { title: '$(trash)', tooltip: 'Eliminar logpoint', command: 'mlog.removeLogpointById', arguments: [lp.id] }));
         }
       } catch {}
       return lenses;
@@ -571,6 +443,12 @@ function registerCodeLenses(context: vscode.ExtensionContext, decorations: Decor
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  // Run legacy setting migration in the background so activation is instantaneous.
+  const migTimer: any = setTimeout(() => {
+    migrateLegacySettings().catch(() => {});
+  }, 1500);
+  if (migTimer && typeof migTimer.unref === 'function') migTimer.unref();
+  context.subscriptions.push({ dispose: () => clearTimeout(migTimer) });
   store = new LogStore();
   const decorations = new DecorationManager(store);
   const codeLenses = registerCodeLenses(context, decorations);
@@ -578,10 +456,10 @@ export function activate(context: vscode.ExtensionContext): void {
   const coverage = new CoverageManager(store);
   context.subscriptions.push(store, decorations, outputSummary, coverage);
 
-  const savedHighlights = context.globalState.get<string[]>('consoleLens.highlights', []);
+  const savedHighlights = context.globalState.get<string[]>('mlog.highlights', []);
   LogViewerPanel.highlights = Array.isArray(savedHighlights) ? savedHighlights : [];
   const persistHighlights = () => {
-    context.globalState.update('consoleLens.highlights', LogViewerPanel.highlights);
+    context.globalState.update('mlog.highlights', LogViewerPanel.highlights);
     LogViewerPanel.setHighlights(LogViewerPanel.highlights);
   };
 
@@ -589,7 +467,7 @@ export function activate(context: vscode.ExtensionContext): void {
   let autoShowTimer: NodeJS.Timeout | undefined;
   store.onDidChange(() => {
     const count = store!.workspaceEntries().length;
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     if (cfg.get<boolean>('autoShowOutput', false) && count > lastEntryCount) {
       if (autoShowTimer) clearTimeout(autoShowTimer);
       autoShowTimer = setTimeout(() => outputSummary.show(true), 250);
@@ -598,15 +476,16 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
-  status.command = 'consoleLens.statusMenu';
+  status.command = 'mlog.statusMenu';
   status.name = 'MLog';
   context.subscriptions.push(status);
 
   const updateStatus = () => {
     const entries = store!.workspaceEntries();
     const errors = entries.filter((e) => e.kind === 'error' || e.level === 'error').length;
-    status.text = `$(console) MLog ${entries.length}${errors ? ` $(error) ${errors}` : ''}`;
-    const captureOn = vscode.workspace.getConfiguration('consoleLens').get<boolean>('autoInjectTerminalEnv', true);
+    const warnings = entries.filter((e) => e.level === 'warn').length;
+    status.text = `$(pulse) MLog ${entries.length}${warnings ? ` $(warning) ${warnings}` : ''}${errors ? ` $(error) ${errors}` : ''}`;
+    const captureOn = getConfig().get<boolean>('autoInjectTerminalEnv', true);
     status.tooltip = `MLog · ${captureOn ? 'Captura activa' : 'Captura pausada'} · clic para acciones (estado, viewer, output, limpiar)`;
     status.show();
   };
@@ -615,7 +494,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const statusMenu = async () => {
     const entries = store!.workspaceEntries();
     const errors = entries.filter((e) => e.kind === 'error' || e.level === 'error').length;
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     const captureOn = cfg.get<boolean>('autoInjectTerminalEnv', true);
     const inlineOn = cfg.get<boolean>('showInlineDecorations', true);
     const selectedProject = store!.projectOverride;
@@ -642,35 +521,35 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!pick) return;
     switch (pick.action) {
       case 'toggleCapture':
-        await vscode.commands.executeCommand('consoleLens.toggleTerminalHook');
+        await vscode.commands.executeCommand('mlog.toggleTerminalHook');
         break;
       case 'viewer':
-        await vscode.commands.executeCommand('consoleLens.openViewer');
+        await vscode.commands.executeCommand('mlog.openViewer');
         break;
       case 'output':
-        await vscode.commands.executeCommand('consoleLens.showOutput');
+        await vscode.commands.executeCommand('mlog.showOutput');
         break;
       case 'clear':
-        await vscode.commands.executeCommand('consoleLens.clearLogs');
+        await vscode.commands.executeCommand('mlog.clearLogs');
         break;
       case 'compare':
-        await vscode.commands.executeCommand('consoleLens.compareRuns');
+        await vscode.commands.executeCommand('mlog.compareRuns');
         break;
       case 'bundle':
-        await vscode.commands.executeCommand('consoleLens.exportBundle');
+        await vscode.commands.executeCommand('mlog.exportBundle');
         break;
       case 'project':
-        await vscode.commands.executeCommand('consoleLens.selectProject');
+        await vscode.commands.executeCommand('mlog.selectProject');
         break;
       case 'inline':
-        await vscode.commands.executeCommand('consoleLens.toggleInline');
+        await vscode.commands.executeCommand('mlog.toggleInline');
         break;
       case 'diagnostics':
-        await vscode.commands.executeCommand('consoleLens.showDiagnostics');
+        await vscode.commands.executeCommand('mlog.showDiagnostics');
         break;
     }
   };
-  context.subscriptions.push(vscode.commands.registerCommand('consoleLens.statusMenu', statusMenu));
+  context.subscriptions.push(vscode.commands.registerCommand('mlog.statusMenu', statusMenu));
 
   const openLatestError = async () => {
     const errs = store!.workspaceEntries().filter((e) => e.kind === 'error' || e.level === 'error');
@@ -821,7 +700,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const toggleLogpointsEnabled = async () => {
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     const next = !cfg.get<boolean>('logpointsEnabled', true);
     await cfg.update('logpointsEnabled', next, vscode.ConfigurationTarget.Global);
     applyTerminalEnv(context);
@@ -870,6 +749,26 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.showInformationMessage('MLog: JSON copiado al portapapeles (' + json.length + ' caracteres).');
   };
 
+  const copyCurl = async (ts?: number) => {
+    let found = ts !== undefined ? store!.workspaceEntries().find((x) => x.ts === ts) : undefined;
+    if (!found) {
+      const ed = vscode.window.activeTextEditor;
+      if (ed && ed.document.uri.scheme === 'file') {
+        const file = path.resolve(ed.document.uri.fsPath);
+        const line = ed.selection.active.line + 1;
+        const matches = store!.workspaceEntries().filter((e) => !!(e as any).network && !!e.file && path.resolve(e.file) === file && e.line === line);
+        found = matches[matches.length - 1];
+      }
+    }
+    if (!found || !(found as any).network) {
+      vscode.window.showInformationMessage('MLog: esta entrada no es una petición de red.');
+      return;
+    }
+    const cmd = buildCurl((found as any).network);
+    await vscode.env.clipboard.writeText(cmd);
+    vscode.window.showInformationMessage('MLog: cURL copiado: ' + cmd.slice(0, 120));
+  };
+
   const exportLogs = async () => {
     const entries = store!.workspaceEntries();
     if (!entries.length) {
@@ -877,7 +776,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     const target = await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir(), `console-lens-${Date.now()}.json`)),
+      defaultUri: vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir(), `mlog-${Date.now()}.json`)),
       filters: { JSON: ['json'], CSV: ['csv'] }
     });
     if (!target) return;
@@ -958,7 +857,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const cdpStatus = async () => {
-    const port = vscode.workspace.getConfiguration('consoleLens').get<number>('cdpPort', 9222);
+    const port = getConfig().get<number>('cdpPort', 9222);
     let targets: any[] = [];
     try {
       const ctl = new AbortController();
@@ -972,15 +871,15 @@ export function activate(context: vscode.ExtensionContext): void {
         { label: '$(globe) Abrir Chrome con CDP', action: 'open' },
         { label: '$(gear) Cambiar puerto CDP', action: 'port' }
       ], { placeHolder: `MLog: sin navegador CDP en puerto ${port}` });
-      if (pick?.action === 'open') vscode.commands.executeCommand('consoleLens.openBrowserDebug');
-      else if (pick?.action === 'port') vscode.commands.executeCommand('workbench.action.openSettings', 'consoleLens.cdpPort');
+      if (pick?.action === 'open') vscode.commands.executeCommand('mlog.openBrowserDebug');
+      else if (pick?.action === 'port') vscode.commands.executeCommand('workbench.action.openSettings', 'mlog.cdpPort');
       return;
     }
     const pick = await vscode.window.showQuickPick(
       targets.filter((t) => t && t.webSocketDebuggerUrl).map((t) => ({ label: t.title || t.url || t.id, description: t.type || '', detail: t.url || '', action: 'open' })),
       { placeHolder: `MLog: ${targets.length} target(s) CDP en puerto ${port}` }
     );
-    if (pick) vscode.commands.executeCommand('consoleLens.openBrowserDebug');
+    if (pick) vscode.commands.executeCommand('mlog.openBrowserDebug');
   };
 
   const showDiagnostics = () => {
@@ -1006,7 +905,7 @@ export function activate(context: vscode.ExtensionContext): void {
       'hook: ' + hp + (fs.existsSync(hp) ? ' (OK)' : ' (FALTA)'),
       'home: ' + homeDir(),
       'logpoints: ' + loadLogpoints().length,
-      'logpointsEnabled: ' + vscode.workspace.getConfiguration('consoleLens').get<boolean>('logpointsEnabled', true),
+      'logpointsEnabled: ' + getConfig().get<boolean>('logpointsEnabled', true),
       'coverage dir: ' + coverageDir(),
       'NODE_OPTIONS (extension host): ' + (process.env.NODE_OPTIONS || '(vacío)'),
       'browser collectors: ' + (browserFiles.length ? '\n  ' + browserFiles.join('\n  ') : '(ninguno)'),
@@ -1029,14 +928,14 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.window.showWarningMessage('MLog: no se encontró Google Chrome/Chromium. Define CHROME_PATH o usa el navegador con --remote-debugging-port.');
       return;
     }
-    const port = vscode.workspace.getConfiguration('consoleLens').get<number>('cdpPort', 9222);
+    const port = getConfig().get<number>('cdpPort', 9222);
     const profile = path.join(homeDir(), 'chrome-profile');
     try {
       fs.mkdirSync(profile, { recursive: true });
       const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--new-window', url];
       const child = cp.spawn(chrome, args, { detached: true, stdio: 'ignore' });
       child.unref();
-      vscode.window.showInformationMessage(`MLog: Chrome abierto con CDP en puerto ${port}. Los logs del navegador se capturan si tu app Node arrancó desde una terminal integrada (CONSOLE_LENS_CDP=${port}).`);
+      vscode.window.showInformationMessage(`MLog: Chrome abierto con CDP en puerto ${port}. Los logs del navegador se capturan si tu app Node arrancó desde una terminal integrada (MLOG_CDP=${port}).`);
     } catch (err: any) {
       vscode.window.showErrorMessage('MLog: no se pudo abrir Chrome: ' + (err && err.message ? err.message : String(err)));
     }
@@ -1059,7 +958,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const exportBundle = async () => {
     const entries = store!.workspaceEntries();
     const target = await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir(), `console-lens-bundle-${Date.now()}.html`)),
+      defaultUri: vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir(), `mlog-bundle-${Date.now()}.html`)),
       filters: { HTML: ['html'], JSON: ['json'] }
     });
     if (!target) return;
@@ -1080,7 +979,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     const target = await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir(), `console-lens-${Date.now()}.har`)),
+      defaultUri: vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir(), `mlog-${Date.now()}.har`)),
       filters: { HAR: ['har'], JSON: ['json'] }
     });
     if (!target) return;
@@ -1288,24 +1187,24 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('consoleLens.openViewer', () => {
+    vscode.commands.registerCommand('mlog.openViewer', () => {
       LogViewerPanel.show(store!, context.extensionUri);
     }),
-    vscode.commands.registerCommand('consoleLens.showOutput', () => {
+    vscode.commands.registerCommand('mlog.showOutput', () => {
       outputSummary.show(false);
     }),
-    vscode.commands.registerCommand('consoleLens.clearLogs', () => {
+    vscode.commands.registerCommand('mlog.clearLogs', () => {
       store!.clear();
       vscode.window.showInformationMessage('MLog: logs limpiados.');
     }),
-    vscode.commands.registerCommand('consoleLens.toggleInline', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleInline', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('showInlineDecorations', true);
       await cfg.update('showInlineDecorations', next, vscode.ConfigurationTarget.Workspace);
       vscode.window.showInformationMessage(`MLog: decoraciones inline ${next ? 'activadas' : 'desactivadas'}.`);
     }),
-    vscode.commands.registerCommand('consoleLens.toggleTerminalHook', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleTerminalHook', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('autoInjectTerminalEnv', true);
       await cfg.update('autoInjectTerminalEnv', next, vscode.ConfigurationTarget.Global);
       applyTerminalEnv(context);
@@ -1313,8 +1212,8 @@ export function activate(context: vscode.ExtensionContext): void {
         `MLog: hook en terminales ${next ? 'activado (abre una terminal nueva)' : 'desactivado'}.`
       );
     }),
-    vscode.commands.registerCommand('consoleLens.toggleNetworkLogging', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleNetworkLogging', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('captureNetwork', true);
       await cfg.update('captureNetwork', next, vscode.ConfigurationTarget.Global);
       applyTerminalEnv(context);
@@ -1322,12 +1221,12 @@ export function activate(context: vscode.ExtensionContext): void {
         `MLog: logging de red ${next ? 'activado' : 'desactivado'} (aplica a terminales nuevas).`
       );
     }),
-    vscode.commands.registerCommand('consoleLens.goToLatestError', openLatestError),
-    vscode.commands.registerCommand('consoleLens.copyLineValue', copyLineValue),
-    vscode.commands.registerCommand('consoleLens.addLogpoint', addLogpoint),
-    vscode.commands.registerCommand('consoleLens.removeLogpoint', removeLogpoint),
-    vscode.commands.registerCommand('consoleLens.listLogpoints', listLogpoints),
-    vscode.commands.registerCommand('consoleLens.searchLogs', async () => {
+    vscode.commands.registerCommand('mlog.goToLatestError', openLatestError),
+    vscode.commands.registerCommand('mlog.copyLineValue', copyLineValue),
+    vscode.commands.registerCommand('mlog.addLogpoint', addLogpoint),
+    vscode.commands.registerCommand('mlog.removeLogpoint', removeLogpoint),
+    vscode.commands.registerCommand('mlog.listLogpoints', listLogpoints),
+    vscode.commands.registerCommand('mlog.searchLogs', async () => {
       const q = await vscode.window.showInputBox({ prompt: 'Buscar en logs de MLog', placeHolder: 'texto, archivo o expresión' });
       if (q === undefined) return;
       const needle = q.trim().toLowerCase();
@@ -1363,36 +1262,36 @@ export function activate(context: vscode.ExtensionContext): void {
         ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
       } catch {}
     }),
-    vscode.commands.registerCommand('consoleLens.toggleAutoScroll', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleAutoScroll', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('viewerAutoScroll', true);
       await cfg.update('viewerAutoScroll', next, vscode.ConfigurationTarget.Global);
       vscode.window.showInformationMessage(`MLog: auto-scroll del Log Viewer ${next ? 'activado' : 'desactivado'}.`);
     }),
-    vscode.commands.registerCommand('consoleLens.toggleCoverage', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleCoverage', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('coverageEnabled', true);
       await cfg.update('coverageEnabled', next, vscode.ConfigurationTarget.Global);
       applyTerminalEnv(context);
       vscode.window.showInformationMessage(`MLog: recolección de coverage ${next ? 'activada' : 'desactivada'} (aplica a terminales nuevas).`);
     }),
-    vscode.commands.registerCommand('consoleLens.toggleFileCoverage', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleFileCoverage', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('showFileCoverage', false);
       await cfg.update('showFileCoverage', next, vscode.ConfigurationTarget.Global);
       vscode.window.showInformationMessage(`MLog: indicadores de coverage ${next ? 'activados' : 'desactivados'}.`);
     }),
-    vscode.commands.registerCommand('consoleLens.toggleUncovered', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleUncovered', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('highlightUncovered', false);
       await cfg.update('highlightUncovered', next, vscode.ConfigurationTarget.Global);
       vscode.window.showInformationMessage(`MLog: resaltado de regiones no cubiertas ${next ? 'activado' : 'desactivado'}.`);
     }),
-    vscode.commands.registerCommand('consoleLens.clearCoverage', () => {
+    vscode.commands.registerCommand('mlog.clearCoverage', () => {
       coverage.clearCoverage();
       vscode.window.showInformationMessage('MLog: coverage limpiado.');
     }),
-    vscode.commands.registerCommand('consoleLens.toggleLogHighlight', () => {
+    vscode.commands.registerCommand('mlog.toggleLogHighlight', () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor || editor.document.uri.scheme !== 'file') {
         vscode.window.showWarningMessage('MLog: abre un archivo primero.');
@@ -1408,28 +1307,28 @@ export function activate(context: vscode.ExtensionContext): void {
       persistHighlights();
       vscode.window.showInformationMessage(idx >= 0 ? 'MLog: highlight quitado de esta ubicación.' : `MLog: highlight #${LogViewerPanel.highlights.indexOf(key) + 1} agregado.`);
     }),
-    vscode.commands.registerCommand('consoleLens.clearLogHighlights', () => {
+    vscode.commands.registerCommand('mlog.clearLogHighlights', () => {
       LogViewerPanel.highlights = [];
       persistHighlights();
       vscode.window.showInformationMessage('MLog: highlights limpiados.');
     }),
-    vscode.commands.registerCommand('consoleLens.toggleAutoShowOutput', async () => {
-      const cfg = vscode.workspace.getConfiguration('consoleLens');
+    vscode.commands.registerCommand('mlog.toggleAutoShowOutput', async () => {
+      const cfg = getConfig();
       const next = !cfg.get<boolean>('autoShowOutput', false);
       await cfg.update('autoShowOutput', next, vscode.ConfigurationTarget.Global);
       vscode.window.showInformationMessage(`MLog: auto-show del panel Output ${next ? 'activado' : 'desactivado'}.`);
     }),
-    vscode.commands.registerCommand('consoleLens.installCli', async () => {
+    vscode.commands.registerCommand('mlog.installCli', async () => {
       try {
         const files = installCli(context);
-        await vscode.workspace.getConfiguration('consoleLens').update('installBinToPath', true, vscode.ConfigurationTarget.Global);
+        await getConfig().update('installBinToPath', true, vscode.ConfigurationTarget.Global);
         applyTerminalEnv(context);
         vscode.window.showInformationMessage(`MLog: CLI instalada en ${homeBinDir()} (${files.length} scripts). Abre una terminal nueva; PATH ya incluye el directorio.`);
       } catch (err: any) {
         vscode.window.showErrorMessage('MLog: no se pudo instalar CLI: ' + (err && err.message ? err.message : String(err)));
       }
     }),
-    vscode.commands.registerCommand('consoleLens.configureCodeRunner', async () => {
+    vscode.commands.registerCommand('mlog.configureCodeRunner', async () => {
       const cr = (vscode.extensions as any)?.getExtension?.('formulahendry.code-runner');
       if (!cr) {
         vscode.window.showWarningMessage('MLog: la extensión Code Runner no está instalada. Usa la terminal integrada o el comando "MLog: Run Current File".');
@@ -1442,7 +1341,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.window.showErrorMessage('MLog: no se pudo configurar Code Runner: ' + (err && err.message ? err.message : String(err)));
       }
     }),
-    vscode.commands.registerCommand('consoleLens.runCurrentFile', () => {
+    vscode.commands.registerCommand('mlog.runCurrentFile', () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
         vscode.window.showWarningMessage('MLog: abre un archivo .js/.mjs/.cjs primero.');
@@ -1453,10 +1352,10 @@ export function activate(context: vscode.ExtensionContext): void {
       const existing = process.env.NODE_OPTIONS || '';
       const req = `--require "${hp.replace(/"/g, '\\"')}" --enable-source-maps`;
       const env: Record<string, string> = {
-        CONSOLE_LENS: '1',
-        CONSOLE_LENS_TOOL: 'vscode-run',
-        CONSOLE_LENS_NETWORK: vscode.workspace.getConfiguration('consoleLens').get<boolean>('captureNetwork', true) ? '1' : '0',
-        CONSOLE_LENS_PROJECT: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || path.dirname(doc.uri.fsPath),
+        MLOG: '1',
+        MLOG_TOOL: 'vscode-run',
+        MLOG_NETWORK: getConfig().get<boolean>('captureNetwork', true) ? '1' : '0',
+        MLOG_PROJECT: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || path.dirname(doc.uri.fsPath),
         NODE_OPTIONS: existing.includes(hp) ? existing : existing ? `${existing} ${req}` : req
       };
       const term = vscode.window.createTerminal({
@@ -1467,35 +1366,36 @@ export function activate(context: vscode.ExtensionContext): void {
       term.show(true);
       term.sendText(`node "${doc.uri.fsPath}"`);
     }),
-    vscode.commands.registerCommand('consoleLens.addAutoLog', (uri?: vscode.Uri, line?: number) => applyAutoLog(uri, line)),
-    vscode.commands.registerCommand('consoleLens.removeAutoLog', (uri?: vscode.Uri, siteLine?: number) => removeAutoLogLines(uri, siteLine)),
-    vscode.commands.registerCommand('consoleLens.editLogpoint', (id?: string) => editLogpoint(id)),
-    vscode.commands.registerCommand('consoleLens.removeLogpointById', (id?: string) => {
+    vscode.commands.registerCommand('mlog.addAutoLog', (uri?: vscode.Uri, line?: number) => applyAutoLog(uri, line)),
+    vscode.commands.registerCommand('mlog.removeAutoLog', (uri?: vscode.Uri, siteLine?: number) => removeAutoLogLines(uri, siteLine)),
+    vscode.commands.registerCommand('mlog.editLogpoint', (id?: string) => editLogpoint(id)),
+    vscode.commands.registerCommand('mlog.removeLogpointById', (id?: string) => {
       if (!id) return;
       removeLogpointByIdFromStore(id);
       decorations.refresh();
       codeLenses.refresh();
       vscode.window.showInformationMessage('MLog: logpoint eliminado.');
     }),
-    vscode.commands.registerCommand('consoleLens.toggleLogpoints', toggleLogpointsEnabled),
-    vscode.commands.registerCommand('consoleLens.copyEntryValue', (ts?: number) => copyEntryValue(ts)),
-    vscode.commands.registerCommand('consoleLens.copyEntryJson', (ts?: number) => copyEntryJson(ts)),
-    vscode.commands.registerCommand('consoleLens.filterViewerByFile', (file?: string) => {
+    vscode.commands.registerCommand('mlog.toggleLogpoints', toggleLogpointsEnabled),
+    vscode.commands.registerCommand('mlog.copyEntryValue', (ts?: number) => copyEntryValue(ts)),
+    vscode.commands.registerCommand('mlog.copyEntryJson', (ts?: number) => copyEntryJson(ts)),
+    vscode.commands.registerCommand('mlog.copyCurl', (ts?: number) => copyCurl(ts)),
+    vscode.commands.registerCommand('mlog.filterViewerByFile', (file?: string) => {
       LogViewerPanel.showFile(store!, context.extensionUri, typeof file === 'string' ? file : undefined);
     }),
-    vscode.commands.registerCommand('consoleLens.openViewerAtEntry', (ts?: number) => {
+    vscode.commands.registerCommand('mlog.openViewerAtEntry', (ts?: number) => {
       LogViewerPanel.showEntry(store!, context.extensionUri, typeof ts === 'number' ? ts : undefined);
     }),
-    vscode.commands.registerCommand('consoleLens.exportLogs', exportLogs),
-    vscode.commands.registerCommand('consoleLens.copyShareSummary', async () => {
+    vscode.commands.registerCommand('mlog.exportLogs', exportLogs),
+    vscode.commands.registerCommand('mlog.copyShareSummary', async () => {
       const entries = store!.workspaceEntries();
       const md = shareSummary(entries);
       await vscode.env.clipboard.writeText(md);
       vscode.window.showInformationMessage('MLog: resumen de sesión copiado al portapapeles (' + entries.length + ' entradas).');
     }),
-    vscode.commands.registerCommand('consoleLens.showDiagnostics', showDiagnostics),
-    vscode.commands.registerCommand('consoleLens.openBrowserDebug', openBrowserDebug),
-    vscode.commands.registerCommand('consoleLens.installHook', async () => {
+    vscode.commands.registerCommand('mlog.showDiagnostics', showDiagnostics),
+    vscode.commands.registerCommand('mlog.openBrowserDebug', openBrowserDebug),
+    vscode.commands.registerCommand('mlog.installHook', async () => {
       const hp = hookPath(context);
       const snippet = `NODE_OPTIONS='--require "${hp}"' node app.js`;
       await vscode.env.clipboard.writeText(snippet);
@@ -1503,41 +1403,35 @@ export function activate(context: vscode.ExtensionContext): void {
         `MLog: comando copiado al portapapeles. ${snippet}`,
         'Abrir Log Viewer'
       ).then((choice) => {
-        if (choice) vscode.commands.executeCommand('consoleLens.openViewer');
+        if (choice) vscode.commands.executeCommand('mlog.openViewer');
       });
     })
   );
 
+  let envApplyTimer: any;
+  const scheduleEnvApply = () => {
+    if (envApplyTimer) return;
+    envApplyTimer = setTimeout(() => {
+      envApplyTimer = undefined;
+      applyTerminalEnv(context);
+    }, 180);
+    if (envApplyTimer && typeof envApplyTimer.unref === 'function') envApplyTimer.unref();
+  };
+  const envKeys = [
+    'autoInjectTerminalEnv', 'captureNetwork', 'captureDb', 'coverageEnabled', 'installBinToPath', 'ignoreFiles',
+    'ignoreLevels', 'maxTextLength', 'maxStringLength', 'maxLogMB', 'cdpAutoDetect', 'cdpPort', 'browserBindHost',
+    'browserPublicHost', 'allowedHosts', 'logpointsEnabled', 'redact', 'redactEmails', 'sampleRate', 'maxPerSecond',
+    'requestCorrelation', 'otlpEndpoint'
+  ];
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (
-        e.affectsConfiguration('consoleLens.autoInjectTerminalEnv') ||
-        e.affectsConfiguration('consoleLens.captureNetwork') ||
-        e.affectsConfiguration('consoleLens.coverageEnabled') ||
-        e.affectsConfiguration('consoleLens.installBinToPath') ||
-        e.affectsConfiguration('consoleLens.ignoreFiles') ||
-        e.affectsConfiguration('consoleLens.ignoreLevels') ||
-        e.affectsConfiguration('consoleLens.maxTextLength') ||
-        e.affectsConfiguration('consoleLens.maxStringLength') ||
-        e.affectsConfiguration('consoleLens.maxLogMB') ||
-        e.affectsConfiguration('consoleLens.cdpAutoDetect') ||
-        e.affectsConfiguration('consoleLens.cdpPort') ||
-        e.affectsConfiguration('consoleLens.browserBindHost') ||
-        e.affectsConfiguration('consoleLens.browserPublicHost') ||
-        e.affectsConfiguration('consoleLens.allowedHosts') ||
-        e.affectsConfiguration('consoleLens.logpointsEnabled') ||
-        e.affectsConfiguration('consoleLens.redact') ||
-        e.affectsConfiguration('consoleLens.redactEmails') ||
-        e.affectsConfiguration('consoleLens.sampleRate') ||
-        e.affectsConfiguration('consoleLens.maxPerSecond') ||
-        e.affectsConfiguration('consoleLens.requestCorrelation')
-      ) {
-        applyTerminalEnv(context);
+      if (envKeys.some((k) => e.affectsConfiguration('mlog.' + k) || e.affectsConfiguration('mlog.' + k))) {
+        scheduleEnvApply();
       }
-      if (e.affectsConfiguration('consoleLens.vscodeBreakpointsAsLogpoints')) {
+      if (e.affectsConfiguration('mlog.vscodeBreakpointsAsLogpoints') || e.affectsConfiguration('mlog.vscodeBreakpointsAsLogpoints')) {
         try { syncBps(); } catch {}
       }
-      if (e.affectsConfiguration('consoleLens.maxEntries')) store?.updateConfig();
+      if (e.affectsConfiguration('mlog.maxEntries') || e.affectsConfiguration('mlog.maxEntries')) store?.updateConfig();
     })
   );
 
@@ -1545,7 +1439,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerChatParticipant(context, store!);
 
   const syncBps = () => {
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     const enabled = cfg.get<boolean>('vscodeBreakpointsAsLogpoints', true);
     const res = syncVscodeBreakpoints(enabled);
     if (res.changed) {
@@ -1560,7 +1454,7 @@ export function activate(context: vscode.ExtensionContext): void {
       context.subscriptions.push(dbg.onDidChangeBreakpoints(() => { try { syncBps(); } catch {} }));
     }
     context.subscriptions.push(
-      vscode.commands.registerCommand('consoleLens.syncVscodeBreakpoints', () => {
+      vscode.commands.registerCommand('mlog.syncVscodeBreakpoints', () => {
         const r = syncBps();
         vscode.window.showInformationMessage(`MLog: ${r.synced} breakpoint(s) de VS Code sincronizados como logpoints.`);
       })
@@ -1569,21 +1463,22 @@ export function activate(context: vscode.ExtensionContext): void {
   } catch {}
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('consoleLens.compareRuns', compareRuns),
-    vscode.commands.registerCommand('consoleLens.exportBundle', exportBundle),
-    vscode.commands.registerCommand('consoleLens.exportHar', exportHar),
-    vscode.commands.registerCommand('consoleLens.suggestLogpoints', suggestLogpoints),
-    vscode.commands.registerCommand('consoleLens.errorSummary', errorSummary),
-    vscode.commands.registerCommand('consoleLens.cdpStatus', cdpStatus),
-    vscode.commands.registerCommand('consoleLens.comparePreviousValue', (ts?: number) => comparePreviousValue(ts)),
-    vscode.commands.registerCommand('consoleLens.selectProject', selectProject),
-    vscode.commands.registerCommand('consoleLens.clearAllLogs', clearAllLogs)
+    vscode.commands.registerCommand('mlog.compareRuns', compareRuns),
+    vscode.commands.registerCommand('mlog.exportBundle', exportBundle),
+    vscode.commands.registerCommand('mlog.exportHar', exportHar),
+    vscode.commands.registerCommand('mlog.suggestLogpoints', suggestLogpoints),
+    vscode.commands.registerCommand('mlog.errorSummary', errorSummary),
+    vscode.commands.registerCommand('mlog.cdpStatus', cdpStatus),
+    vscode.commands.registerCommand('mlog.comparePreviousValue', (ts?: number) => comparePreviousValue(ts)),
+    vscode.commands.registerCommand('mlog.selectProject', selectProject),
+    vscode.commands.registerCommand('mlog.clearAllLogs', clearAllLogs)
   );
 
   // Retention: prune log files older than retentionDays (0 = disabled)
   try {
-    const retentionDays = vscode.workspace.getConfiguration('consoleLens').get<number>('retentionDays', 7);
-    pruneOldLogFiles(Number(retentionDays) || 0);
+    const retentionDays = getConfig().get<number>('retentionDays', 7);
+    const pcRet = loadProjectConfig().retentionDays;
+    pruneOldLogFiles(Number(pcRet !== undefined ? pcRet : retentionDays) || 0);
   } catch {}
 
   // Keep a stable copy of the runtime hook for the OpenCode plugin / external shells
@@ -1600,7 +1495,7 @@ export function activate(context: vscode.ExtensionContext): void {
   try {
     const alertRules = () => {
       const pcAlerts = loadProjectConfig().alertRules;
-      const rules = Array.isArray(pcAlerts) ? pcAlerts : vscode.workspace.getConfiguration('consoleLens').get<any[]>('alertRules', []);
+      const rules = Array.isArray(pcAlerts) ? pcAlerts : getConfig().get<any[]>('alertRules', []);
       return Array.isArray(rules) ? rules.filter((r) => r && typeof r.pattern === 'string' && r.enabled !== false) : [];
     };
     const ruleSeen = new Map<string, number>();
@@ -1625,7 +1520,7 @@ export function activate(context: vscode.ExtensionContext): void {
           if (rule.notify === false) continue;
           vscode.window
             .showWarningMessage(`MLog alert${rule.name ? ' [' + rule.name + ']' : ''}: ${text.slice(0, 160)}`, 'Ver en viewer')
-            .then((choice) => { if (choice) vscode.commands.executeCommand('consoleLens.openViewerAtEntry', e.ts); });
+            .then((choice) => { if (choice) vscode.commands.executeCommand('mlog.openViewerAtEntry', e.ts); });
         }
       }
     });
@@ -1637,9 +1532,9 @@ export function activate(context: vscode.ExtensionContext): void {
   if (codeRunner) {
     const crCfg = vscode.workspace.getConfiguration('code-runner');
     const runInTerminal = crCfg.get<boolean>('runInTerminal', false);
-    const prompted = context.globalState.get<boolean>('consoleLens.codeRunnerPrompted', false);
+    const prompted = context.globalState.get<boolean>('mlog.codeRunnerPrompted', false);
     if (!runInTerminal && !prompted) {
-      context.globalState.update('consoleLens.codeRunnerPrompted', true);
+      context.globalState.update('mlog.codeRunnerPrompted', true);
       vscode.window
         .showInformationMessage(
           'MLog: Code Runner ejecuta Node en un proceso oculto y no recibe el hook. ¿Configurar Code Runner para ejecutar en la terminal integrada?',
@@ -1649,9 +1544,9 @@ export function activate(context: vscode.ExtensionContext): void {
         )
         .then((choice) => {
           if (choice === 'Configurar Code Runner') {
-            vscode.commands.executeCommand('consoleLens.configureCodeRunner');
+            vscode.commands.executeCommand('mlog.configureCodeRunner');
           } else if (choice === 'Usar MLog: Run Current File') {
-            vscode.commands.executeCommand('consoleLens.runCurrentFile');
+            vscode.commands.executeCommand('mlog.runCurrentFile');
           }
         });
     }

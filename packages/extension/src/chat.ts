@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { LogEntry, LogStore } from './logStore';
+import { getConfig } from './config';
 
 function rel(e: LogEntry): string {
   if (!e.file) return '<sin ubicación>';
@@ -21,6 +22,34 @@ function formatMarkdown(e: LogEntry): string {
 export function registerChatParticipant(context: vscode.ExtensionContext, store: LogStore): void {
   const chat: any = (vscode as any).chat;
   if (!chat || typeof chat.createChatParticipant !== 'function') return;
+  const askAi = async (contextText: string): Promise<string> => {
+    try {
+      const cfg = getConfig() as any;
+      const endpoint = String(cfg.get('aiEndpoint', '') || process.env.MLOG_AI_ENDPOINT || '').trim();
+      if (!endpoint) return '';
+      const key = String(cfg.get('aiKey', '') || process.env.MLOG_AI_KEY || '');
+      const model = String(cfg.get('aiModel', '') || process.env.MLOG_AI_MODEL || 'gpt-4o-mini');
+      const url = /\/chat\/completions$/.test(endpoint) ? endpoint : endpoint.replace(/\/$/, '') + '/chat/completions';
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 20000);
+      try {
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        if (key) headers.authorization = 'Bearer ' + key;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ model, messages: [{ role: 'system', content: 'Eres un asistente de debugging. Explica causa probable, fix y test de reproducción.' }, { role: 'user', content: contextText.slice(0, 12000) }] }),
+          signal: ctl.signal
+        });
+        const json: any = await res.json();
+        return (json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return '';
+    }
+  };
   const runQuery = (entries: LogEntry[], dsl: string): string => {
     const lower = dsl.toLowerCase();
     let filtered = entries.slice();
@@ -106,6 +135,8 @@ export function registerChatParticipant(context: vscode.ExtensionContext, store:
         const related = entries.filter((x) => x !== err && ((err.requestId && x.requestId === err.requestId) || (err.traceId && x.traceId === err.traceId) || Math.abs(x.ts - err.ts) <= 5000)).slice(-15);
         if (related.length) out += '\n**Logs relacionados (mismo request/traza o ±5s):**\n\n' + related.map(formatMarkdown).join('\n') + '\n';
         out += '\n**Sugerencia:** revisa el code frame y los logs previos al error; puedes fijar un logpoint en la línea señalada o en el `catch` con **MLog: Add Logpoint at Cursor**.';
+        const ai = await askAi(out);
+        if (ai) out += '\n\n### Investigación con LLM\n\n' + ai + '\n';
         return md(out);
       }
       if (/^(error|errores|warn|red|network|db|sql|log|logs|ultimo|último)/i.test(prompt) && !/^\//.test(prompt)) {

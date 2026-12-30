@@ -13,17 +13,22 @@ function relPath(e: LogEntry): string {
 }
 
 function levelTag(e: LogEntry): string {
-  if (e.kind === 'error') return 'error';
-  if ((e as any).logpoint) return (e as any).logpoint.type + 'point';
-  if ((e as any).category === 'network') return 'network';
-  return e.level;
+  if (e.kind === 'error' || e.level === 'error') return 'ERROR';
+  if (e.level === 'warn') return 'WARN ';
+  if ((e as any).logpoint) return ((e as any).logpoint.type || 'log').toUpperCase().padEnd(5).slice(0, 5);
+  if ((e as any).category === 'network') return 'NET  ';
+  if ((e as any).category === 'db') return 'DB   ';
+  if ((e as any).category === 'graphql') return 'GQL  ';
+  if ((e as any).category === 'grpc') return 'gRPC ';
+  if ((e as any).category === 'request') return 'HTTP ';
+  return 'LOG  ';
 }
 
 function formatLine(e: LogEntry): string {
   const t = new Date(e.ts).toLocaleTimeString(undefined, { hour12: false });
   const loc = e.file ? ` ${relPath(e)}:${e.line ?? '?'}` : '';
   const text = (e.text ?? e.message ?? '').replace(/\r?\n/g, ' ');
-  return `[${t}] [${levelTag(e)}]${loc}  ${text}`;
+  return `${t}  │ ${levelTag(e)} │${loc ? ' ' + loc.trim() : ''}  ${text}`;
 }
 
 /**
@@ -52,7 +57,7 @@ export class OutputSummary implements vscode.Disposable {
       if (!this.emptyStateShown) {
         this.channel.clear();
         this.channel.appendLine(this.header(entries));
-        this.channel.appendLine('Sin entradas todavía. Ejecuta tu app Node en una terminal integrada o con console-lens-run.');
+        this.channel.appendLine('Sin entradas todavía. Ejecuta tu app Node en una terminal integrada o con mlog-run.');
         this.emptyStateShown = true;
         this.rendered = 0;
       }
@@ -68,7 +73,7 @@ export class OutputSummary implements vscode.Disposable {
       const e = entries[i];
       this.channel.appendLine(formatLine(e));
       if (e.kind === 'error' && e.stack) {
-        for (const line of e.stack.split('\n').slice(1, 8)) this.channel.appendLine('    ' + line.trim());
+        for (const line of e.stack.split('\n').slice(1, 8)) this.channel.appendLine('        ↳ ' + line.trim());
       }
     }
     this.rendered = entries.length;
@@ -83,7 +88,8 @@ export class OutputSummary implements vscode.Disposable {
     const parts = [`${entries.length} entradas`, `${errors} errores`, `${warnings} warnings`];
     if (network) parts.push(`${network} red`);
     if (lp) parts.push(`${lp} logpoints`);
-    return `MLog${project ? ' — ' + project : ''} — ${parts.join(', ')}`;
+    const line = '─'.repeat(64);
+    return `${line}\n  ◈ MLog${project ? '  ·  ' + project : ''}\n  ${parts.join('   ·   ')}\n${line}`;
   }
 
   dispose(): void {

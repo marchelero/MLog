@@ -12,12 +12,12 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extPath = path.join(root, 'packages/extension/dist/extension.js');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-dom-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-dom-'));
 const projectDir = path.join(tmp, 'proj');
 const home = path.join(tmp, 'home');
 fs.mkdirSync(path.join(home, 'projects'), { recursive: true });
 fs.mkdirSync(projectDir, { recursive: true });
-process.env.CONSOLE_LENS_HOME = home;
+process.env.MLOG_HOME = home;
 const projectId = (await import('crypto')).createHash('sha1').update(path.resolve(projectDir)).digest('hex').slice(0, 16);
 const now = Date.now();
 const entries = [
@@ -90,14 +90,14 @@ const editor = {
   setDecorations(type, opts) { capturedDecorations.push({ type, opts }); }
 };
 const configValues = {
-  'consoleLens.logColor': '#4FC3F7',
-  'consoleLens.recentHighlightSeconds': 180,
-  'consoleLens.dimOldLogs': true,
-  'consoleLens.showInlineDecorations': true,
-  'consoleLens.autoInjectTerminalEnv': true,
-  'consoleLens.vscodeBreakpointsAsLogpoints': false,
-  'consoleLens.captureNetwork': true,
-  'consoleLens.coverageEnabled': true
+  'mlog.logColor': '#4FC3F7',
+  'mlog.recentHighlightSeconds': 180,
+  'mlog.dimOldLogs': true,
+  'mlog.showInlineDecorations': true,
+  'mlog.autoInjectTerminalEnv': true,
+  'mlog.vscodeBreakpointsAsLogpoints': false,
+  'mlog.captureNetwork': true,
+  'mlog.coverageEnabled': true
 };
 const vscodeMock = {
   EventEmitter, Disposable, CodeLens,
@@ -172,7 +172,7 @@ try {
   // wait for LogStore scan (fs.watch/poll)
   await new Promise((r) => setTimeout(r, 1200));
   // open viewer
-  await calls.commands.get('consoleLens.openViewer')();
+  await calls.commands.get('mlog.openViewer')();
   assert.ok(capturedHtml.includes('id="list"'), 'webview html generated');
 
   const jsErrors = [];
@@ -200,6 +200,8 @@ try {
   assert.ok(oldRow && oldRow.textContent.includes('log viejo'), 'old entry dimmed');
   const netBox = doc.querySelector('#list .net-box');
   assert.ok(netBox && netBox.textContent.includes('📡 Endpoint: POST http://api.local/users 201'), 'viewer network endpoint details present');
+  assert.strictEqual(netBox.open, false, 'network endpoint collapsed by default');
+  assert.ok([...doc.querySelectorAll('#list button')].some((b) => /cURL/i.test(b.textContent || '')), 'copy cURL button present for network entries');
   assert.ok(netBox.textContent.includes('"name": "ana"') && netBox.textContent.includes('"id": 7'), 'viewer shows request/response bodies');
   const lvlNet = doc.querySelector('#list .lvl');
   assert.ok(Array.from(doc.querySelectorAll('#list .lvl')).some((el) => el.textContent.includes('📡 net')), 'viewer antenna icon on network level');
@@ -216,13 +218,14 @@ try {
   assert.ok(hoverJson.includes('color:#4FC3F7'), 'hover log text celeste');
   const netHover = hovers.find((h) => h.includes('📡') && h.includes('api.local') && h.includes('Request body'));
   assert.ok(netHover && netHover.includes('Created') && netHover.includes('"id": 7'), 'network hover shows status/body: ' + JSON.stringify(hovers).slice(0, 700));
+  assert.ok(netHover.includes('mlog.copyCurl'), 'hover network offers copy cURL action');
   const inlineTexts = allOpts.filter((o) => o.renderOptions && o.renderOptions.after).map((o) => String(o.renderOptions.after.contentText || ''));
   assert.ok(inlineTexts.some((t) => t.includes('📡') && t.includes('POST') && t.includes('201')), 'inline antenna icon + endpoint: ' + JSON.stringify(inlineTexts));
   const inlineColors = allOpts.filter((o) => o.renderOptions && o.renderOptions.after).map((o) => o.renderOptions.after.color);
   assert.ok(inlineColors.some((c) => String(c).startsWith('#4FC3F7')), 'recent inline decoration celeste: ' + JSON.stringify(inlineColors));
   assert.ok(hoverJson.split('\n').length >= 4, 'hover JSON multiline');
   // "Ver esta entrada en el viewer": must scroll/reveal the exact entry row after entries arrive
-  await calls.commands.get('consoleLens.openViewerAtEntry')(entries[2].ts);
+  await calls.commands.get('mlog.openViewerAtEntry')(entries[2].ts);
   await new Promise((r) => setTimeout(r, 250));
   for (const m of pendingWebviewMessages.splice(0)) {
     dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: m }));

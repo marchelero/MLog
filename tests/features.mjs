@@ -11,10 +11,10 @@ import { createRequire } from 'module';
 import { buildSync } from 'esbuild';
 
 const require = createRequire(import.meta.url);
-for (const k of ['NODE_OPTIONS','CONSOLE_LENS','CONSOLE_LENS_PROJECT','CONSOLE_LENS_TOOL','CONSOLE_LENS_NETWORK','CONSOLE_LENS_LOGPOINTS','CONSOLE_LENS_CDP','CONSOLE_LENS_BROWSER','CONSOLE_LENS_CONFIG','CONSOLE_LENS_REQUESTS','CONSOLE_LENS_DB']) delete process.env[k];
+for (const k of ['NODE_OPTIONS','MLOG','MLOG_PROJECT','MLOG_TOOL','MLOG_NETWORK','MLOG_LOGPOINTS','MLOG_CDP','MLOG_BROWSER','MLOG_CONFIG','MLOG_REQUESTS','MLOG_DB']) delete process.env[k];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hook = path.join(root, 'packages/runtime/hook.cjs');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-features-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-features-'));
 
 // --- 1. Compile pure TS extension helpers (autolog, sourcemaps) to CJS for testing ---
 const helperEntry = path.join(tmp, 'helpers-entry.ts');
@@ -58,12 +58,12 @@ assert.ok(names.includes('load'), 'method load site found');
 const greetSite = sites.find((s) => s.name === 'greet');
 const ins = autolog.insertAutoLog(sampleCode, greetSite.line);
 assert.ok(ins.changed && ins.insertedLine === 1, 'auto-log inserted after signature');
-assert.ok(ins.text.includes('/*console-lens-auto-log*/'), 'marker present');
+assert.ok(ins.text.includes('/*mlog-auto-log*/'), 'marker present');
 assert.ok(ins.text.includes('console.log("[auto-log] greet"'), 'log label with function name: ' + ins.text.split('\n')[1]);
 assert.ok(ins.text.split('\n')[1].includes('{ name, age }'), 'params object included');
 const removed = autolog.removeAutoLogs(ins.text);
 assert.strictEqual(removed.removed, 1, 'one auto-log removed');
-assert.ok(!removed.text.includes('console-lens-auto-log'), 'marker gone');
+assert.ok(!removed.text.includes('mlog-auto-log'), 'marker gone');
 console.log('PASS autolog: sites=' + sites.length);
 
 // --- 3. Source map decoding + mapping ---
@@ -88,7 +88,7 @@ sourcemaps.clearSourceMapCache();
 console.log('PASS sourcemaps: mapped ' + path.basename(mapped.file) + ':' + mapped.line);
 
 // --- 4. Logpoint condition filters hits ---
-const condHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-cond-'));
+const condHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-cond-'));
 const condScript = path.join(tmp, 'cond-app.js');
 fs.writeFileSync(condScript, "function calc(x) {\n  const y = x * 2;\n  return y;\n}\ncalc(1);\ncalc(2);\ncalc(5);\n");
 fs.mkdirSync(path.join(condHome, '..'), { recursive: true });
@@ -100,7 +100,7 @@ fs.writeFileSync(path.join(condHome, 'logpoints.json'), JSON.stringify({
 }));
 const condRes = spawnSync(process.execPath, ['--require', hook, condScript], {
   cwd: tmp,
-  env: { ...process.env, CONSOLE_LENS_HOME: condHome, CONSOLE_LENS_CDP: '0' },
+  env: { ...process.env, MLOG_HOME: condHome, MLOG_CDP: '0' },
   encoding: 'utf8',
   timeout: 15000
 });
@@ -115,7 +115,7 @@ fs.rmSync(condHome, { recursive: true, force: true });
 console.log('PASS logpoint condition: 1/3 hits');
 
 // --- 5. Hook config: ignoreLevels, ignoreFiles, maxTextLength ---
-const cfgHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-cfg-'));
+const cfgHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-cfg-'));
 const cfgScript = path.join(tmp, 'cfg-app.js');
 fs.writeFileSync(cfgScript, "console.warn('warn hidden');\nconsole.log('Z'.repeat(300));\nconsole.log('visible line');\n");
 // file inside project = tmp dir
@@ -123,9 +123,9 @@ const cfgRes = spawnSync(process.execPath, ['--require', hook, cfgScript], {
   cwd: tmp,
   env: {
     ...process.env,
-    CONSOLE_LENS_HOME: cfgHome,
-    CONSOLE_LENS_CDP: '0',
-    CONSOLE_LENS_CONFIG: JSON.stringify({ ignoreLevels: ['warn'], ignoreFiles: ['cfg-app\\.js$'], maxTextLength: 60 })
+    MLOG_HOME: cfgHome,
+    MLOG_CDP: '0',
+    MLOG_CONFIG: JSON.stringify({ ignoreLevels: ['warn'], ignoreFiles: ['cfg-app\\.js$'], maxTextLength: 60 })
   },
   encoding: 'utf8',
   timeout: 15000
@@ -137,14 +137,14 @@ const cfgEntries = fs.existsSync(cfgDir)
   : [];
 assert.strictEqual(cfgEntries.length, 0, 'ignoreFiles hides entries from cfg-app.js, got ' + cfgEntries.length);
 // Without ignoreFiles: ignoreLevels + maxTextLength apply
-const cfgHome2 = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-cfg2-'));
+const cfgHome2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-cfg2-'));
 const cfgRes2 = spawnSync(process.execPath, ['--require', hook, cfgScript], {
   cwd: tmp,
   env: {
     ...process.env,
-    CONSOLE_LENS_HOME: cfgHome2,
-    CONSOLE_LENS_CDP: '0',
-    CONSOLE_LENS_CONFIG: JSON.stringify({ ignoreLevels: ['warn'], maxTextLength: 60 })
+    MLOG_HOME: cfgHome2,
+    MLOG_CDP: '0',
+    MLOG_CONFIG: JSON.stringify({ ignoreLevels: ['warn'], maxTextLength: 60 })
   },
   encoding: 'utf8',
   timeout: 15000
@@ -162,17 +162,17 @@ fs.rmSync(cfgHome2, { recursive: true, force: true });
 console.log('PASS hook config filters: ignored levels/files, truncated text');
 
 // --- 6. Webpack plugin banner + asset injection ---
-const wbHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-wb-'));
+const wbHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-wb-'));
 const wbProject = path.join(tmp, 'wb-app');
 fs.mkdirSync(wbProject, { recursive: true });
 const wbId = crypto.createHash('sha1').update(path.resolve(wbProject)).digest('hex').slice(0, 16);
 fs.mkdirSync(path.join(wbHome, 'projects'), { recursive: true });
 fs.writeFileSync(path.join(wbHome, 'projects', wbId + '.browser.json'), JSON.stringify({ port: 45678, token: 'tok123', host: '192.168.1.50', project: wbProject }));
-const ConsoleLensWebpackPlugin = require(path.join(root, 'packages/webpack-plugin/console-lens-webpack.cjs'));
-const plugin = new ConsoleLensWebpackPlugin({ projectDir: wbProject, homeDir: wbHome });
+const MLogWebpackPlugin = require(path.join(root, 'packages/webpack-plugin/mlog-webpack.cjs'));
+const plugin = new MLogWebpackPlugin({ projectDir: wbProject, homeDir: wbHome });
 const banner = plugin.getBanner();
 assert.ok(banner.includes('http://192.168.1.50:45678') && banner.includes('tok123'), 'banner uses configured host/port/token');
-assert.ok(banner.includes('__console_lens_browser_hook'), 'banner includes browser hook');
+assert.ok(banner.includes('__mlog_browser_hook'), 'banner includes browser hook');
 const assets = { 'main.js': { source: () => 'console.log("app");' } };
 let tapName = null;
 const fakeCompiler = {
@@ -204,17 +204,17 @@ fakeCompiler.hooks.thisCompilation.tap = (name, fn) => {
   fn(compilation);
 };
 plugin.apply(fakeCompiler);
-assert.ok(tapName === 'ConsoleLensWebpackPlugin', 'compilation hook tapped');
-assert.ok(updated && String(updated).includes('__CONSOLE_LENS_CONFIG'), 'asset updated with banner');
+assert.ok(tapName === 'MLogWebpackPlugin', 'compilation hook tapped');
+assert.ok(updated && String(updated).includes('__MLOG_CONFIG'), 'asset updated with banner');
 // Node target must be skipped
 const nodeCompiler = { options: { target: 'node' }, hooks: {} };
 plugin.apply(nodeCompiler); // should not touch hooks
 // Next adapter wires webpack plugin
-const { withConsoleLens } = require(path.join(root, 'packages/next-plugin/console-lens-next.cjs'));
+const { withMLog } = require(path.join(root, 'packages/next-plugin/mlog-next.cjs'));
 let sawPlugin = false;
-const nextCfg = withConsoleLens({}, { projectDir: wbProject, homeDir: wbHome });
+const nextCfg = withMLog({}, { projectDir: wbProject, homeDir: wbHome });
 const finalCfg = nextCfg.webpack({ plugins: [] }, { isServer: false, dir: wbProject });
-sawPlugin = finalCfg.plugins.some((p) => p instanceof ConsoleLensWebpackPlugin);
+sawPlugin = finalCfg.plugins.some((p) => p instanceof MLogWebpackPlugin);
 assert.ok(sawPlugin, 'next adapter adds webpack plugin to client config');
 const serverCfg = nextCfg.webpack({ plugins: [] }, { isServer: true, dir: wbProject });
 assert.strictEqual(serverCfg.plugins.length, 0, 'next adapter skips server config');
@@ -222,7 +222,7 @@ console.log('PASS webpack/next plugins: banner + injection + server skip');
 fs.rmSync(wbHome, { recursive: true, force: true });
 
 // --- 7. Timepoint pairs (start/end) ---
-const pairHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-pair-'));
+const pairHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-pair-'));
 const pairScript = path.join(tmp, 'pair-app.js');
 fs.writeFileSync(
   pairScript,
@@ -240,7 +240,7 @@ fs.writeFileSync(
 );
 const pairRes = spawnSync(process.execPath, ['--require', hook, pairScript], {
   cwd: tmp,
-  env: { ...process.env, CONSOLE_LENS_HOME: pairHome, CONSOLE_LENS_CDP: '0' },
+  env: { ...process.env, MLOG_HOME: pairHome, MLOG_CDP: '0' },
   encoding: 'utf8',
   timeout: 15000
 });
@@ -257,7 +257,7 @@ fs.rmSync(pairHome, { recursive: true, force: true });
 console.log('PASS timepoint pair: Δ ' + pEnd.durationMs + 'ms');
 
 // --- 8. Svelte $inspect transform ---
-const vitePlugin = require(path.join(root, 'packages/vite-plugin/console-lens-vite.cjs'));
+const vitePlugin = require(path.join(root, 'packages/vite-plugin/mlog-vite.cjs'));
 const svelteSrc = 'let x = $state(0);\n$inspect(x);\n$inspect(a, f(b, c)).with(console.log);\nconst s = "$inspect(no)";\n';
 const svelteOut = vitePlugin.transformSvelteInspect(svelteSrc);
 assert.ok(svelteOut.includes('$inspect(x).with(function(__cl_type, __cl_value)'), 'plain $inspect wrapped with .with');
@@ -272,7 +272,7 @@ assert.strictEqual(vitePluginObj.transform(svelteSrc, '/tmp/proj/src/app.js'), n
 console.log('PASS svelte $inspect transform');
 
 // --- 9. Node WebSocket + SSE capture ---
-const wsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-ws-'));
+const wsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-ws-'));
 const wsScript = path.join(tmp, 'ws-app.js');
 fs.writeFileSync(
   wsScript,
@@ -313,7 +313,7 @@ server.listen(0, '127.0.0.1', async () => {
 );
 const wsRes = spawnSync(process.execPath, ['--require', hook, wsScript], {
   cwd: tmp,
-  env: { ...process.env, CONSOLE_LENS_HOME: wsHome, CONSOLE_LENS_CDP: '0' },
+  env: { ...process.env, MLOG_HOME: wsHome, MLOG_CDP: '0' },
   encoding: 'utf8',
   timeout: 20000
 });
@@ -332,7 +332,7 @@ fs.rmSync(wsHome, { recursive: true, force: true });
 console.log('PASS websocket + SSE capture: ' + wsEntries.length + ' network entries');
 
 // --- 10. Redaction of secrets/PII + overhead ---
-const secHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-sec-'));
+const secHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-sec-'));
 const secScript = path.join(tmp, 'sec-app.js');
 fs.writeFileSync(
   secScript,
@@ -340,7 +340,7 @@ fs.writeFileSync(
 );
 const secRes = spawnSync(process.execPath, ['--require', hook, secScript], {
   cwd: tmp,
-  env: { ...process.env, CONSOLE_LENS_HOME: secHome, CONSOLE_LENS_CDP: '0' },
+  env: { ...process.env, MLOG_HOME: secHome, MLOG_CDP: '0' },
   encoding: 'utf8',
   timeout: 15000
 });
@@ -353,7 +353,7 @@ const secEntries = secRaw.trim().split('\n').map((l) => JSON.parse(l));
 assert.ok(typeof secEntries[0].overheadUs === 'number', 'overheadUs recorded');
 assert.ok(secEntries[0].args[1].props.token === '[REDACTED]', 'sensitive object props redacted');
 const tailRes = spawnSync(process.execPath, [path.join(root, 'packages/runtime/cli.cjs'), 'tail', '--lines', '5'], {
-  env: { ...process.env, CONSOLE_LENS_HOME: secHome, FORCE_COLOR: '1' },
+  env: { ...process.env, MLOG_HOME: secHome, FORCE_COLOR: '1' },
   encoding: 'utf8',
   timeout: 10000
 });
@@ -363,7 +363,7 @@ fs.rmSync(secHome, { recursive: true, force: true });
 console.log('PASS redaction + overhead + cli tail');
 
 // --- 11. Request correlation (HTTP requestId + request summary) ---
-const reqHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-req-'));
+const reqHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-req-'));
 const reqScript = path.join(tmp, 'req-app.js');
 fs.writeFileSync(
   reqScript,
@@ -383,7 +383,7 @@ server.listen(0, '127.0.0.1', () => {
 );
 const reqRes = spawnSync(process.execPath, ['--require', hook, reqScript], {
   cwd: tmp,
-  env: { ...process.env, CONSOLE_LENS_HOME: reqHome, CONSOLE_LENS_CDP: '0' },
+  env: { ...process.env, MLOG_HOME: reqHome, MLOG_CDP: '0' },
   encoding: 'utf8',
   timeout: 15000
 });
@@ -400,7 +400,7 @@ fs.rmSync(reqHome, { recursive: true, force: true });
 console.log('PASS request correlation: ' + inside.requestId + ' ' + summary.text);
 
 // --- 12. Assert logpoint fails only on falsy expressions ---
-const assHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-assert-'));
+const assHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-assert-'));
 const assScript = path.join(tmp, 'assert-app.js');
 fs.writeFileSync(assScript, 'function check(v) {\n  const n = v;\n  return n;\n}\ncheck(0);\ncheck(5);\n');
 fs.writeFileSync(
@@ -409,7 +409,7 @@ fs.writeFileSync(
 );
 const assRes = spawnSync(process.execPath, ['--require', hook, assScript], {
   cwd: tmp,
-  env: { ...process.env, CONSOLE_LENS_HOME: assHome, CONSOLE_LENS_CDP: '0' },
+  env: { ...process.env, MLOG_HOME: assHome, MLOG_CDP: '0' },
   encoding: 'utf8',
   timeout: 15000
 });
@@ -423,19 +423,19 @@ fs.rmSync(assHome, { recursive: true, force: true });
 console.log('PASS assertpoint: 1/2 failed');
 
 // --- 13. Test-name correlation + burst maxPerSecond ---
-const nameHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-testname-'));
+const nameHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-testname-'));
 const nameScript = path.join(tmp, 'testname-app.js');
 fs.writeFileSync(
   nameScript,
-  "globalThis.__console_lens_setTest('mi test');\nconsole.log('en test');\nfor (let i = 0; i < 5; i++) console.log('burst');\nconsole.warn('warn preserves');\n"
+  "globalThis.__mlog_setTest('mi test');\nconsole.log('en test');\nfor (let i = 0; i < 5; i++) console.log('burst');\nconsole.warn('warn preserves');\n"
 );
 const nameRes = spawnSync(process.execPath, ['--require', hook, nameScript], {
   cwd: tmp,
   env: {
     ...process.env,
-    CONSOLE_LENS_HOME: nameHome,
-    CONSOLE_LENS_CDP: '0',
-    CONSOLE_LENS_CONFIG: JSON.stringify({ maxPerSecond: 1 })
+    MLOG_HOME: nameHome,
+    MLOG_CDP: '0',
+    MLOG_CONFIG: JSON.stringify({ maxPerSecond: 1 })
   },
   encoding: 'utf8',
   timeout: 15000

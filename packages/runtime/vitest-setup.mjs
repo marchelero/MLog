@@ -4,9 +4,9 @@ import { beforeEach, afterEach, expect } from 'vitest';
 beforeEach(() => {
   try {
     const current = expect.getState && expect.getState().currentTestName;
-    if (current && globalThis.__console_lens_setTest) globalThis.__console_lens_setTest(current);
+    if (current && globalThis.__mlog_setTest) globalThis.__mlog_setTest(current);
   } catch {}
 });
 afterEach(() => {
-  try { if (globalThis.__console_lens_setTest) globalThis.__console_lens_setTest(null); } catch {}
+  try { if (globalThis.__mlog_setTest) globalThis.__mlog_setTest(null); } catch {}
 });

@@ -1,24 +1,24 @@
 'use strict';
 /*
- * Console Lens Webpack plugin.
+ * MLog Webpack plugin.
  * Injects the browser hook + collector config into client bundles so browser console.*,
  * errors and fetch/XHR requests are captured by the running Node hook.
  *
  * Usage (webpack.config.js):
- *   const ConsoleLensWebpackPlugin = require('/ruta/console-lens-clone/packages/webpack-plugin/console-lens-webpack.cjs');
- *   plugins: [ new ConsoleLensWebpackPlugin() ]
+ *   const MLogWebpackPlugin = require('/ruta/mlog-clone/packages/webpack-plugin/mlog-webpack.cjs');
+ *   plugins: [ new MLogWebpackPlugin() ]
  *
- * Start webpack / dev-server from a terminal with the Console Lens hook (integrated terminal
- * in VS Code/Antigravity or `console-lens-run -- npx webpack serve`).
+ * Start webpack / dev-server from a terminal with the MLog hook (integrated terminal
+ * in VS Code/Antigravity or `mlog-run -- npx webpack serve`).
  */
 const fs = require('fs');
 const path = require('path');
-const { readBrowserConfig } = require('../vite-plugin/console-lens-vite.cjs');
+const { readBrowserConfig } = require('../vite-plugin/mlog-vite.cjs');
 
-class ConsoleLensWebpackPlugin {
+class MLogWebpackPlugin {
   constructor(options) {
     options = options || {};
-    this.projectDir = options.projectDir || process.env.CONSOLE_LENS_PROJECT || process.cwd();
+    this.projectDir = options.projectDir || process.env.MLOG_PROJECT || process.cwd();
     this.homeDir = options.homeDir;
     this.exclude = options.exclude || null;
     this.browserHookSource = '';
@@ -32,7 +32,7 @@ class ConsoleLensWebpackPlugin {
     if (!cfg) return '';
     const config = { endpoint: 'http://' + (cfg.host || '127.0.0.1') + ':' + cfg.port, token: cfg.token };
     return (
-      '(function(){window.__CONSOLE_LENS_CONFIG=' +
+      '(function(){window.__MLOG_CONFIG=' +
       JSON.stringify(config).replace(/</g, '\\u003c') +
       ';' +
       this.browserHookSource +
@@ -46,9 +46,9 @@ class ConsoleLensWebpackPlugin {
     if (isNode) return;
     if (typeof compiler.webpack !== 'undefined') {
       const { Compilation, sources } = compiler.webpack;
-      compiler.hooks.thisCompilation.tap('ConsoleLensWebpackPlugin', (compilation) => {
+      compiler.hooks.thisCompilation.tap('MLogWebpackPlugin', (compilation) => {
         compilation.hooks.processAssets.tap(
-          { name: 'ConsoleLensWebpackPlugin', stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONS },
+          { name: 'MLogWebpackPlugin', stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONS },
           () => {
             const banner = this.getBanner();
             if (!banner) return;
@@ -66,7 +66,7 @@ class ConsoleLensWebpackPlugin {
       });
     } else {
       // Webpack 4 fallback via compilation.mainTemplate hook is not supported; warn once.
-      compiler.hooks.emit.tap('ConsoleLensWebpackPlugin', (compilation) => {
+      compiler.hooks.emit.tap('MLogWebpackPlugin', (compilation) => {
         const banner = this.getBanner();
         if (!banner) return;
         for (const [name, asset] of Object.entries(compilation.assets)) {
@@ -82,6 +82,6 @@ class ConsoleLensWebpackPlugin {
   }
 }
 
-module.exports = ConsoleLensWebpackPlugin;
-module.exports.default = ConsoleLensWebpackPlugin;
-module.exports.ConsoleLensWebpackPlugin = ConsoleLensWebpackPlugin;
+module.exports = MLogWebpackPlugin;
+module.exports.default = MLogWebpackPlugin;
+module.exports.MLogWebpackPlugin = MLogWebpackPlugin;

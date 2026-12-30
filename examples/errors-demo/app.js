@@ -23,5 +23,5 @@ parseConfig('{ "puerto": 3000, }');
 console.warn('Usando configuración por defecto tras el fallo');
 
 setTimeout(() => {
-  throw new Error('Error no capturado de ejemplo (se registra en Console Lens)');
+  throw new Error('Error no capturado de ejemplo (se registra en MLog)');
 }, 150);

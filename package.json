@@ -1,14 +1,14 @@
 {
-  "name": "console-lens-monorepo",
+  "name": "mlog-monorepo",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "package": "node scripts/build.mjs && node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && cd packages/extension && npx vsce package --no-dependencies --allow-missing-repository -o ../../dist/mlog-0.2.0.vsix",
-    "test": "node tests/smoke.mjs && node tests/features.mjs && node tests/advanced.mjs && node tests/extension-activate.mjs && node tests/viewer-dom.mjs && node tests/unit.mjs && node tests/cdp-live.mjs",
+    "package": "node scripts/build.mjs && node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && cd packages/extension && npx vsce package --no-dependencies --allow-missing-repository -o ../../dist/mlog-0.3.0.vsix",
+    "test": "node tests/smoke.mjs && node tests/features.mjs && node tests/advanced.mjs && node tests/extension-activate.mjs && node tests/viewer-dom.mjs && node tests/unit.mjs && node tests/unit2.mjs && node tests/cdp-live.mjs",
     "bench": "node scripts/benchmark.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p packages/extension/tsconfig.json"
   },

@@ -8,10 +8,13 @@ if (!pw || typeof pw.test !== 'function') {
   const { test: base, expect } = pw;
   const test = base.extend({
     mlogTest: async ({}, use, testInfo) => {
-      if (globalThis.__console_lens_setTest) globalThis.__console_lens_setTest(testInfo.titlePath.join(' > '));
+      if (globalThis.__mlog_setTest) globalThis.__mlog_setTest(testInfo.titlePath.join(' > '));
       await use(testInfo);
-      if (globalThis.__console_lens_setTest) globalThis.__console_lens_setTest(null);
+      if (globalThis.__mlog_setTest) globalThis.__mlog_setTest(null);
     }
   });
-  module.exports = { test, expect };
+  async function tagPage(page, name) {
+    try { await page.evaluate((n) => { try { window.__mlogTestName = n; } catch (e) {} }, String(name || '')); } catch (_) {}
+  }
+  module.exports = { test, expect, tagPage };
 }

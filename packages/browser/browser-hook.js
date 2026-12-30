@@ -1,12 +1,12 @@
-/* Console Lens browser hook — injected by the Vite plugin (or manually).
+/* MLog browser hook — injected by the Vite plugin (or manually).
  * Captures console.*, errors, and fetch/XMLHttpRequest and POSTs them to the
- * local Console Lens collector started by the Node runtime hook.
+ * local MLog collector started by the Node runtime hook.
  */
 (function () {
-  if (window.__console_lens_browser_hook) return;
-  window.__console_lens_browser_hook = true;
+  if (window.__mlog_browser_hook) return;
+  window.__mlog_browser_hook = true;
 
-  var cfg = window.__CONSOLE_LENS_CONFIG || {};
+  var cfg = window.__MLOG_CONFIG || {};
   var endpoint = cfg.endpoint;
   var token = cfg.token;
   if (!endpoint || !token) return;
@@ -153,7 +153,7 @@
     var frames = parseFrames(st);
     for (var i = 0; i < frames.length; i++) {
       var f = frames[i];
-      if (/browser-hook|console-lens/i.test(f.url)) continue;
+      if (/browser-hook|mlog/i.test(f.url)) continue;
       if (skipDoc && (f.pathname === '/' || /\.html$/i.test(f.pathname))) continue;
       return f;
     }
@@ -174,6 +174,7 @@
       tool: 'browser'
     };
     if (extra) for (var k in extra) if (k !== 'kind') entry[k] = extra[k];
+    try { if (typeof window !== 'undefined' && window.__mlogTestName) entry.testName = String(window.__mlogTestName).slice(0, 300); } catch (e) {}
     return entry;
   }
 

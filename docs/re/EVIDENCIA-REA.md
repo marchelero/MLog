@@ -42,7 +42,7 @@ configurado con `REA_WAKARU_COMMAND`.
   - líneas 154-200: fábrica de cliente WS; URL `ws://host:port`; reconexión 500 ms; parsing JSON
     `{method, args}` → `eventReceivedCallback`.
   - líneas 927-952: mensaje `{method:"log", version, args:[{ts, session, args:[serializados], id, context}]}`.
-  - líneas 990-1103: API `globalThis._console_ninja` (`consoleLog`, `consoleTrace`, `consoleError`,
+  - líneas 990-1103: API `globalThis._mlog` (`consoleLog`, `consoleTrace`, `consoleError`,
     `consoleTime`, `consoleTimeEnd`, `autoLog`, `autoLogMany`, `autoTraceMany`, `coverage`, ...).
   - líneas 842-857: límites por defecto/reducidos de serialización.
 - `out_runtimeHook_errorHandler.js/deobfuscated.js`:
@@ -52,15 +52,15 @@ configurado con `REA_WAKARU_COMMAND`.
   - líneas 122413-122470: generación de helpers inyectados y su código fuente.
   - líneas 122472-122704: instrumentación de llamadas `console.*`, autoLogs y coverage.
   - líneas 122706-122709: formato de logpoint ID y códigos de tipo.
-  - líneas 124407-124431: inyección de `globalThis._console_ninja` y sustitución de placeholders
+  - líneas 124407-124431: inyección de `globalThis._mlog` y sustitución de placeholders
     (`<HOST>`, `<PORTS>`, `<NODE_MODULES>`, `<VERSION>`, `<TOOL>`, `<TOOL_START_TS>`, `<ALLOWED_HOSTS>`,
     `<DOCKERIZED_APP>`, `<SHOW_WELCOME_MESSAGE>`, `<LOG_LIMITS>`, `<RUNTIME_TRAITS>`).
 - `out_mcpServer_index.js/deobfuscated.js`:
-  - líneas 12203-12274: definición de las 6 tools `console-ninja_runtime*`.
-  - líneas 19002-19009: rutas de estado en `~/.console-ninja`.
+  - líneas 12203-12274: definición de las 6 tools `mlog_runtime*`.
+  - líneas 19002-19009: rutas de estado en `~/.mlog`.
   - líneas 19609-19760: lectura de `hostRegister.json` y conexión WS al host activo.
 - `out_host-worker_index.js/deobfuscated.js`:
-  - líneas 5192-5205: rutas `~/.console-ninja` y nombre del addon nativo por plataforma.
+  - líneas 5192-5205: rutas `~/.mlog` y nombre del addon nativo por plataforma.
   - cola del archivo: procesamiento/formateo de entradas, escritura a archivo y API del worker.
 
 ## 4. Archivos de evidencia en el proyecto

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getConfig } from './config';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
@@ -112,7 +113,7 @@ export class CoverageManager implements vscode.Disposable {
       this.refresh();
     }));
     this.disposables.push(vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('consoleLens.showFileCoverage') || e.affectsConfiguration('consoleLens.highlightUncovered')) this.refresh();
+      if (e.affectsConfiguration('mlog.showFileCoverage') || e.affectsConfiguration('mlog.highlightUncovered')) this.refresh();
     }));
     this.disposables.push(store.onDidChange(() => this.refresh()));
     this.timer = setInterval(() => this.poll(), 1500);
@@ -187,7 +188,7 @@ export class CoverageManager implements vscode.Disposable {
   }
 
   refresh(): void {
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     const enabled = cfg.get<boolean>('showFileCoverage', false);
     const highlightUncovered = cfg.get<boolean>('highlightUncovered', false);
     const errors = this.store.workspaceEntries().filter((e) => e.kind === 'error' || e.level === 'error');

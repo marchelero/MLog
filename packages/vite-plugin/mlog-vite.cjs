@@ -1,11 +1,11 @@
 'use strict';
 /*
- * Console Lens Vite plugin.
+ * MLog Vite plugin.
  * Usage in vite.config.{js,mjs,ts}:
- *   import consoleLens from '/ruta/a/console-lens-clone/packages/vite-plugin/console-lens-vite.cjs';
- *   export default defineConfig({ plugins: [consoleLens()] });
+ *   import mlog from '/ruta/a/mlog-clone/packages/vite-plugin/mlog-vite.cjs';
+ *   export default defineConfig({ plugins: [mlog()] });
  *
- * Requires the Node process (vite) to run with the Console Lens runtime hook,
+ * Requires the Node process (vite) to run with the MLog runtime hook,
  * which happens automatically in the VS Code / Antigravity integrated terminal.
  */
 const fs = require('fs');
@@ -13,10 +13,10 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const PLUGIN_NAME = 'console-lens';
+const PLUGIN_NAME = 'mlog';
 
 function homeDir() {
-  return process.env.CONSOLE_LENS_HOME || path.join(os.homedir(), '.console-lens');
+  return process.env.MLOG_HOME || path.join(os.homedir(), '.mlog');
 }
 
 function projectId(projectDir) {
@@ -142,15 +142,15 @@ function transformSvelteInspect(code) {
   return out;
 }
 
-function consoleLensVite(options) {
+function mlogVite(options) {
   options = options || {};
-  const projectDir = options.projectDir || process.env.CONSOLE_LENS_PROJECT || process.cwd();
+  const projectDir = options.projectDir || process.env.MLOG_PROJECT || process.cwd();
   let browserHookSource = '';
   try {
     browserHookSource = fs.readFileSync(path.join(__dirname, '..', 'browser', 'browser-hook.js'), 'utf8');
   } catch (_) {}
 
-  const svelteInspect = options.svelteInspect !== false && process.env.CONSOLE_LENS_SVELTE_INSPECT !== '0';
+  const svelteInspect = options.svelteInspect !== false && process.env.MLOG_SVELTE_INSPECT !== '0';
   return {
     name: PLUGIN_NAME,
     enforce: 'pre',
@@ -168,7 +168,7 @@ function consoleLensVite(options) {
       const cfg = readBrowserConfig(projectDir, options.homeDir);
       if (!cfg) return html;
       const configScript =
-        'window.__CONSOLE_LENS_CONFIG=' +
+        'window.__MLOG_CONFIG=' +
         JSON.stringify({ endpoint: 'http://' + (cfg.host || '127.0.0.1') + ':' + cfg.port, token: cfg.token }).replace(/</g, '\\u003c') +
         ';';
       return {
@@ -176,13 +176,13 @@ function consoleLensVite(options) {
         tags: [
           {
             tag: 'script',
-            attrs: { 'data-console-lens': 'config' },
+            attrs: { 'data-mlog': 'config' },
             children: configScript,
             injectTo: 'head-prepend'
           },
           {
             tag: 'script',
-            attrs: { 'data-console-lens': 'hook' },
+            attrs: { 'data-mlog': 'hook' },
             children: browserHookSource,
             injectTo: 'head-prepend'
           }
@@ -192,9 +192,9 @@ function consoleLensVite(options) {
   };
 }
 
-module.exports = consoleLensVite;
-module.exports.default = consoleLensVite;
-module.exports.consoleLensVite = consoleLensVite;
+module.exports = mlogVite;
+module.exports.default = mlogVite;
+module.exports.mlogVite = mlogVite;
 module.exports.readBrowserConfig = readBrowserConfig;
 module.exports.projectId = projectId;
 module.exports.transformSvelteInspect = transformSvelteInspect;

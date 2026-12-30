@@ -13,8 +13,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extPath = path.join(root, 'packages/extension/dist/extension.js');
 
 const calls = { commands: [], envReplace: [], envClear: 0, lmTools: [], codeLensProviders: [], chatParticipants: [] };
-const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lens-exttest-'));
-process.env.CONSOLE_LENS_HOME = tmpHome;
+const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mlog-exttest-'));
+process.env.MLOG_HOME = tmpHome;
 const disposable = () => ({ dispose() {} });
 
 class EventEmitter {
@@ -125,25 +125,25 @@ try {
   ext.activate(context);
 
   const expected = [
-    'consoleLens.openViewer', 'consoleLens.clearLogs', 'consoleLens.toggleInline', 'consoleLens.toggleTerminalHook',
-    'consoleLens.runCurrentFile', 'consoleLens.installHook', 'consoleLens.configureCodeRunner',
-    'consoleLens.addLogpoint', 'consoleLens.removeLogpoint', 'consoleLens.listLogpoints', 'consoleLens.goToLatestError',
-    'consoleLens.copyLineValue', 'consoleLens.searchLogs', 'consoleLens.toggleNetworkLogging', 'consoleLens.toggleAutoScroll',
-    'consoleLens.showOutput', 'consoleLens.toggleCoverage', 'consoleLens.toggleFileCoverage', 'consoleLens.toggleUncovered',
-    'consoleLens.clearCoverage', 'consoleLens.toggleLogHighlight', 'consoleLens.clearLogHighlights', 'consoleLens.toggleAutoShowOutput',
-    'consoleLens.installCli', 'consoleLens.addAutoLog', 'consoleLens.removeAutoLog', 'consoleLens.editLogpoint',
-    'consoleLens.removeLogpointById', 'consoleLens.toggleLogpoints', 'consoleLens.copyEntryValue',
-    'consoleLens.filterViewerByFile', 'consoleLens.openViewerAtEntry', 'consoleLens.exportLogs',
-    'consoleLens.copyShareSummary', 'consoleLens.showDiagnostics', 'consoleLens.openBrowserDebug', 'consoleLens.syncVscodeBreakpoints', 'consoleLens.copyEntryJson', 'consoleLens.statusMenu', 'consoleLens.compareRuns', 'consoleLens.exportBundle', 'consoleLens.exportHar', 'consoleLens.comparePreviousValue', 'consoleLens.selectProject', 'consoleLens.clearAllLogs'
+    'mlog.openViewer', 'mlog.clearLogs', 'mlog.toggleInline', 'mlog.toggleTerminalHook',
+    'mlog.runCurrentFile', 'mlog.installHook', 'mlog.configureCodeRunner',
+    'mlog.addLogpoint', 'mlog.removeLogpoint', 'mlog.listLogpoints', 'mlog.goToLatestError',
+    'mlog.copyLineValue', 'mlog.searchLogs', 'mlog.toggleNetworkLogging', 'mlog.toggleAutoScroll',
+    'mlog.showOutput', 'mlog.toggleCoverage', 'mlog.toggleFileCoverage', 'mlog.toggleUncovered',
+    'mlog.clearCoverage', 'mlog.toggleLogHighlight', 'mlog.clearLogHighlights', 'mlog.toggleAutoShowOutput',
+    'mlog.installCli', 'mlog.addAutoLog', 'mlog.removeAutoLog', 'mlog.editLogpoint',
+    'mlog.removeLogpointById', 'mlog.toggleLogpoints', 'mlog.copyEntryValue',
+    'mlog.filterViewerByFile', 'mlog.openViewerAtEntry', 'mlog.exportLogs',
+    'mlog.copyShareSummary', 'mlog.showDiagnostics', 'mlog.openBrowserDebug', 'mlog.syncVscodeBreakpoints', 'mlog.copyEntryJson', 'mlog.statusMenu', 'mlog.compareRuns', 'mlog.exportBundle', 'mlog.exportHar', 'mlog.comparePreviousValue', 'mlog.selectProject', 'mlog.clearAllLogs'
   ];
   for (const c of expected) assert.ok(calls.commands.includes(c), c + ' registered');
   assert.ok(calls.commands.length >= expected.length, 'commands registered: ' + calls.commands.length);
 
-  assert.ok(calls.envReplace.some(([k, v]) => k === 'CONSOLE_LENS' && v === '1'), 'CONSOLE_LENS injected');
+  assert.ok(calls.envReplace.some(([k, v]) => k === 'MLOG' && v === '1'), 'MLOG injected');
   assert.ok(calls.envReplace.some(([k, v]) => k === 'NODE_OPTIONS' && v.includes('hook.cjs')), 'NODE_OPTIONS injected');
   assert.ok(calls.envReplace.some(([k, v]) => k === 'NODE_OPTIONS' && v.includes('--enable-source-maps')), 'source maps enabled in NODE_OPTIONS');
-  assert.ok(calls.envReplace.some(([k, v]) => k === 'CONSOLE_LENS_CONFIG' && String(v).includes('ignoreFiles')), 'hook config injected');
-  assert.ok(calls.envReplace.some(([k, v]) => k === 'CONSOLE_LENS_CDP' && String(v).length > 0), 'CDP env injected');
+  assert.ok(calls.envReplace.some(([k, v]) => k === 'MLOG_CONFIG' && String(v).includes('ignoreFiles')), 'hook config injected');
+  assert.ok(calls.envReplace.some(([k, v]) => k === 'MLOG_CDP' && String(v).length > 0), 'CDP env injected');
   assert.ok(context.subscriptions.length >= 5, 'subscriptions registered');
 
   assert.strictEqual(calls.lmTools.length, 6, 'six language model tools registered');
@@ -151,7 +151,7 @@ try {
   assert.strictEqual(calls.chatParticipants.length, 1, 'chat participant registered');
   assert.strictEqual(calls.chatParticipants[0].id, 'mlog.chat');
 
-  const logsTool = calls.lmTools.find((t) => t.name === 'consoleLens_runtimeLogs');
+  const logsTool = calls.lmTools.find((t) => t.name === 'mlog_runtimeLogs');
   const r = await logsTool.def.invoke({ input: { limit: 5 } });
   assert.ok(r && r.parts && typeof r.parts[0].text === 'string' && r.parts[0].text.length > 0, 'lm tool returns a text answer');
 

@@ -1,7 +1,7 @@
-# Ingeniería inversa de Console Ninja (Wallaby.js) — Informe
+# Ingeniería inversa de la herramienta original (Wallaby.js) — Informe
 
 Fecha: 2026-12-30
-Proyecto: `console-ninja-clone` (implementación propia, clean-room)
+Proyecto: `mlog` (implementación propia, clean-room)
 Objetivo: entender por qué la extensión dejó de funcionar y extraer la arquitectura/protocolo
 para construir una versión propia que funcione en Antigravity IDE (VS Code compatible) y en OpenCode.
 
@@ -13,12 +13,12 @@ para construir una versión propia que funcione en Antigravity IDE (VS Code comp
 
 | Artefacto | Ruta | Versión |
 |---|---|---|
-| Extensión en Antigravity | `/home/marcelo/.antigravity/extensions/wallabyjs.console-ninja-1.0.540-universal` | 1.0.540 |
-| Extensión en Antigravity IDE | `/home/marcelo/.antigravity-ide/extensions/wallabyjs.console-ninja-1.0.552-universal` | 1.0.552 |
-| Extensión en VS Code | `/home/marcelo/.vscode/extensions/wallabyjs.console-ninja-1.0.552` | 1.0.552 |
-| VSIX en caché | `/home/marcelo/.config/Code/CachedExtensionVSIXs/wallabyjs.console-ninja-1.0.552` | 1.0.552 |
-| Datos de runtime | `/home/marcelo/.console-ninja/` | — |
-| Servidor MCP instalado | `/home/marcelo/.console-ninja/mcp/index.js` | — |
+| Extensión en Antigravity | `/home/marcelo/.antigravity/extensions/wallabyjs.mlog-1.0.540-universal` | 1.0.540 |
+| Extensión en Antigravity IDE | `/home/marcelo/.antigravity-ide/extensions/wallabyjs.mlog-1.0.552-universal` | 1.0.552 |
+| Extensión en VS Code | `/home/marcelo/.vscode/extensions/wallabyjs.mlog-1.0.552` | 1.0.552 |
+| VSIX en caché | `/home/marcelo/.config/Code/CachedExtensionVSIXs/wallabyjs.mlog-1.0.552` | 1.0.552 |
+| Datos de runtime | `/home/marcelo/.mlog/` | — |
+| Servidor MCP instalado | `/home/marcelo/.mlog/mcp/index.js` | — |
 
 Hashes SHA-256 de la versión analizada (1.0.552):
 
@@ -31,13 +31,13 @@ b70390cae2216d02c57349522b0b2b9befd28c8e9f82a31f25c26d766aaee927  out/runtimeHoo
 15fb3ed0647429a4f3c161bfd7ed9754f586c713c7af6919ff04d364d50d531e  out/mcpServer/index.js        (643 KB)
 cdb695de5c33164cc357e2d8f974fc4dd387b87e53e0e375398b5e9b1ada02ac  out/buildHook/index.js        (4.27 MB)
 849ca499cf03cdb7b3e69aae84750a67b9687462510eb777e4db3b00c749faf1  out/loader/index.js           (133 B)
-59c8cdbaeb2f255de837b3435a3022e04158891c1db5fbcdc3d11245ac834ed1  out/console-ninja-fs-hooks.linux-x64-gnu.node
+59c8cdbaeb2f255de837b3435a3022e04158891c1db5fbcdc3d11245ac834ed1  out/mlog-fs-hooks.linux-x64-gnu.node
 ```
 
 Estructura del paquete:
 
 ```
-package.json            nombre console-ninja, publisher WallabyJs, main ./out/extension/index.js
+package.json            nombre mlog, publisher WallabyJs, main ./out/extension/index.js
 out/extension/index.js  extensión VS Code (bundle ofuscado, 1.3 MB)
 out/buildHook/index.js  instrumentador de build tools (webpack/vite/next/angular/jest/...)
 out/host-worker/index.js servidor local (WS) por proyecto + almacenamiento de logs
@@ -46,19 +46,19 @@ out/loader/index.js     loader mínimo que arranca buildHook
 out/mcpServer/index.js  servidor MCP (6 tools) para agentes de IA
 out/ui/ + webview/      UI React del panel "Log Viewer" / "Start View"
 out/uninstall/index.js  limpieza al desinstalar
-out/console-ninja-fs-hooks.*.node  addon nativo N-API (Rust/napi) para parchear fs
+out/mlog-fs-hooks.*.node  addon nativo N-API (Rust/napi) para parchear fs
 ```
 
 ## 2. Por qué dejó de funcionar
 
 - `readme.md` de **1.0.552** (línea 48):
-  > "Console Ninja requires an active paid subscription."
+  > "la herramienta original requires an active paid subscription."
 - En el código de la extensión (1.0.552) aparecen los textos:
-  - "An active Console Ninja subscription is required."
+  - "An active la herramienta original subscription is required."
   - "...currently unavailable because no active license was found. If you already have a subscription, activate your license..."
-  - Estado `subscriptionRequired` y comandos `console-ninja.manageLicense` / `console-ninja.activateLicense`.
+  - Estado `subscriptionRequired` y comandos `mlog.manageLicense` / `mlog.activateLicense`.
 - La versión **1.0.540** (copia en `~/.antigravity`) todavía hablaba de feature set **Community** vs **PRO** con trial (`requestTrialLicense`); la 1.0.552 cambió a suscripción obligatoria.
-- Hay indicios en `~/.console-ninja/usageFile.json` de features marcadas `*_free` y `host_antigravity`, y en `~/.config/Code/User/settings.json`: `"console-ninja.featureSet": "Community"`.
+- Hay indicios en `~/.mlog/usageFile.json` de features marcadas `*_free` y `host_antigravity`, y en `~/.config/Code/User/settings.json`: `"mlog.featureSet": "Community"`.
 - Conclusión: la actualización 1.0.552 exige suscripción activa y bloquea el uso sin licencia. No se intenta evadir esa comprobación.
 
 ## 3. Ofuscación
@@ -95,7 +95,7 @@ out/console-ninja-fs-hooks.*.node  addon nativo N-API (Rust/napi) para parchear 
            │ código transformado con llamadas al tracer               │
            └──────────────────────────────────────────────────────────┘
 
-┌────────────────────────┐   lee ~/.console-ninja/hostRegister.json
+┌────────────────────────┐   lee ~/.mlog/hostRegister.json
 │ MCP server / agentes   │ ── WS ──▶ host-worker (último proyecto activo)
 │ out/mcpServer/index.js │
 └────────────────────────┘
@@ -104,11 +104,11 @@ out/console-ninja-fs-hooks.*.node  addon nativo N-API (Rust/napi) para parchear 
 Componentes:
 
 1. **Extensión** (`out/extension/index.js`):
-   - 40 comandos (`console-ninja.start/pause/clearOutput/showOutput/...`).
-   - Contribuye vistas `console-ninja.output` (Log Viewer) y panel `console-ninja.panel` (webview).
-   - Configuración (`console-ninja.*`): `toolsToEnableSupportAutomaticallyFor`, `allowedHosts`,
+   - 40 comandos (`mlog.start/pause/clearOutput/showOutput/...`).
+   - Contribuye vistas `mlog.output` (Log Viewer) y panel `mlog.panel` (webview).
+   - Configuración (`mlog.*`): `toolsToEnableSupportAutomaticallyFor`, `allowedHosts`,
      `outputMode`, `logCaptureOptions`, `predictiveLoggingEnabled`, `showNetworkRequests`, etc.
-   - `chatParticipants: ["console-ninja"]` y 6 `languageModelTools` (integración con Copilot/agentes).
+   - `chatParticipants: ["mlog"]` y 6 `languageModelTools` (integración con Copilot/agentes).
    - Spawnea el `host-worker` y se conecta por WebSocket para recibir/empujar datos.
    - Aplica decoraciones inline (`TextEditorDecorationType`) y actualiza la webview.
    - Inyecta/parcha los `node_modules` de las build tools para instrumentar con `buildHook`.
@@ -117,7 +117,7 @@ Componentes:
    - Proceso Node por proyecto; imprime `port:[N]` y `ui-token:[...]` en stdout para que la extensión se conecte.
    - Servidor WebSocket local (acepta hooks de runtime y la extensión/MCP).
    - Mantiene índice de entradas de log/errores, formatea texto/tokens para el Log Viewer y persiste en disco.
-   - Registro global en `~/.console-ninja/hostRegister.json`:
+   - Registro global en `~/.mlog/hostRegister.json`:
      ```json
      {
        "entries": [{ "ts": ..., "port": 42825, "project": "/ruta/proyecto",
@@ -131,7 +131,7 @@ Componentes:
    - Se integra con build tools soportados (vite, angular, jest, webpack, next.js, nest.js, cypress,
      http-server, serve, live-server, nuxt, remix, qwik, hydrogen, serverless, astro, react-native).
    - Parsea cada archivo (Babel parser) y detecta llamadas `console.*` / puntos automáticos / coverage.
-   - Inyecta en el archivo una función que devuelve `globalThis._console_ninja` y helpers
+   - Inyecta en el archivo una función que devuelve `globalThis._mlog` y helpers
      (`consoleLog`, `consoleTrace`, `consoleError`, `consoleTime`, `consoleTimeEnd`, `autoLog`,
      `autoLogMany`, `autoTrace`, `autoTraceMany`, `autoTime`, `autoTimeEnd`, `coverage`).
    - Reemplaza llamadas para preservar el comportamiento original:
@@ -150,7 +150,7 @@ Componentes:
      (se inyecta como loader/preload para instrumentar en runtime Node).
 
 4. **runtime hooks** (`out/runtimeHook/`):
-   - `tracer.js`: implementa `globalThis._console_ninja` (API de logging), serializador de valores
+   - `tracer.js`: implementa `globalThis._mlog` (API de logging), serializador de valores
      (límites configurables: props, elements, strLength, totalStrLength, autoExpandLimit, autoExpandDepth,
      reducción adaptativa por tasa de logs) y transporte WebSocket.
    - `errorHandler.js`: parchea `console.error`, `process.on("uncaughtException"|"unhandledRejection")`
@@ -163,15 +163,15 @@ Componentes:
      - recibe JSON `{ method, args }` → callback (p. ej. `method:"reload"` recarga la página)
      - en Node usa `ws` desde `<NODE_MODULES>` (o `process._WebSocket`/global `WebSocket` en browser/edge).
 
-5. **MCP server** (`out/mcpServer/index.js`, también copiado a `~/.console-ninja/mcp/`):
+5. **MCP server** (`out/mcpServer/index.js`, también copiado a `~/.mlog/mcp/`):
    - Servidor stdio MCP (SDK `@modelcontextprotocol/sdk`).
-   - Lee `~/.console-ninja/hostRegister.json`, elige la entrada más reciente por `lastActiveInEditorTs`
+   - Lee `~/.mlog/hostRegister.json`, elige la entrada más reciente por `lastActiveInEditorTs`
      y se conecta por WS al host-worker (`127.0.0.1:<port>` o `gateway.docker.internal`).
-   - Tools: `console-ninja_runtimeErrors`, `console-ninja_runtimeLogs`,
-     `console-ninja_runtimeLogsByLocation`, `console-ninja_runtimeLogsAndErrors`,
-     `console-ninja_runtimeErrorByLocation`, `console-ninja_runtimeErrorById`.
+   - Tools: `mlog_runtimeErrors`, `mlog_runtimeLogs`,
+     `mlog_runtimeLogsByLocation`, `mlog_runtimeLogsAndErrors`,
+     `mlog_runtimeErrorByLocation`, `mlog_runtimeErrorById`.
 
-6. **Addon nativo** `console-ninja-fs-hooks.<platform>.node`:
+6. **Addon nativo** `mlog-fs-hooks.<platform>.node`:
    - Addon N-API escrito en Rust (`packages/fs-hooks/src/*.rs`, `napi-rs`), intercepta operaciones fs
      (probablemente para detectar/aplicar hooks sin tocar `node_modules` en algunos runtimes).
    - Compilado para linux-x64/arm64, darwin-x64/arm64, win32-x64/arm64.

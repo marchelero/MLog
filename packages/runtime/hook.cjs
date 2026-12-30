@@ -1,18 +1,18 @@
 'use strict';
 /*
- * Console Lens runtime hook (clean-room, zero dependencies).
+ * MLog runtime hook (clean-room, zero dependencies).
  * Usage: NODE_OPTIONS="--require /path/to/hook.cjs" node app.js
  * Env:
- *   CONSOLE_LENS_HOME     override ~/.console-lens
- *   CONSOLE_LENS_LOG      explicit JSONL output file
- *   CONSOLE_LENS_PROJECT  project label/path (default process.cwd())
- *   CONSOLE_LENS_TOOL     tool label (default 'node')
- *   CONSOLE_LENS_DISABLED set to 1 to disable capture
+ *   MLOG_HOME     override ~/.mlog
+ *   MLOG_LOG      explicit JSONL output file
+ *   MLOG_PROJECT  project label/path (default process.cwd())
+ *   MLOG_TOOL     tool label (default 'node')
+ *   MLOG_DISABLED set to 1 to disable capture
  */
-(function initConsoleLens() {
-  if (globalThis.__console_lens_installed) return;
-  globalThis.__console_lens_installed = true;
-  if (process.env.MLOG_DISABLED === '1' || process.env.CONSOLE_LENS_DISABLED === '1') return;
+(function initMLog() {
+  if (globalThis.__mlog_installed) return;
+  globalThis.__mlog_installed = true;
+  if (process.env.MLOG_DISABLED === '1' || process.env.MLOG_DISABLED === '1') return;
 
   let fs, os, path, crypto, url;
   try {
@@ -27,15 +27,15 @@
 
   const VERSION = '0.2.0';
   const HOOK_FILE = __filename;
-  const HOME_DIR = process.env.MLOG_HOME || process.env.CONSOLE_LENS_HOME || path.join(os.homedir(), '.console-lens');
-  const PROJECT = path.resolve(process.env.MLOG_PROJECT || process.env.CONSOLE_LENS_PROJECT || process.cwd());
-  const TOOL = process.env.MLOG_TOOL || process.env.CONSOLE_LENS_TOOL || 'node';
+  const HOME_DIR = process.env.MLOG_HOME || process.env.MLOG_HOME || path.join(os.homedir(), '.mlog');
+  const PROJECT = path.resolve(process.env.MLOG_PROJECT || process.env.MLOG_PROJECT || process.cwd());
+  const TOOL = process.env.MLOG_TOOL || process.env.MLOG_TOOL || 'node';
   const PROJECT_ID = crypto.createHash('sha1').update(PROJECT).digest('hex').slice(0, 16);
-  const LOG_FILE = process.env.MLOG_LOG || process.env.CONSOLE_LENS_LOG || path.join(HOME_DIR, 'projects', PROJECT_ID + '.jsonl');
+  const LOG_FILE = process.env.MLOG_LOG || process.env.MLOG_LOG || path.join(HOME_DIR, 'projects', PROJECT_ID + '.jsonl');
   const REGISTER_FILE = path.join(HOME_DIR, 'hostRegister.json');
   // Lazy activation: skip processes whose entry script lives outside the project.
   try {
-    if (process.env.CONSOLE_LENS_LAZY !== '0') {
+    if (process.env.MLOG_LAZY !== '0') {
       const entry = process.argv[1];
       if (entry && path.isAbsolute(entry)) {
         const rp = path.resolve(entry);
@@ -57,7 +57,7 @@
 
   const CONFIG = (function () {
     try {
-      const raw = process.env.MLOG_CONFIG || process.env.CONSOLE_LENS_CONFIG;
+      const raw = process.env.MLOG_CONFIG || process.env.MLOG_CONFIG;
       if (raw) return JSON.parse(raw) || {};
     } catch (_) {}
     return {};
@@ -77,7 +77,7 @@
   if (Number(CONFIG.maxStringLength) > 0) {
     LIMITS.string = Math.min(200000, Math.max(256, Number(CONFIG.maxStringLength)));
   }
-  const REDACT_ENABLED = CONFIG.redact !== false && process.env.CONSOLE_LENS_REDACT !== '0';
+  const REDACT_ENABLED = CONFIG.redact !== false && process.env.MLOG_REDACT !== '0';
   const REDACT_EMAILS = CONFIG.redactEmails !== false;
   const REDACT_PATTERNS = (Array.isArray(CONFIG.redactPatterns) ? CONFIG.redactPatterns : [])
     .map(function (p) {
@@ -91,6 +91,8 @@
     })
     .filter(Boolean);
   const REDACT_KEYS = new Set((Array.isArray(CONFIG.redactKeys) ? CONFIG.redactKeys : []).map(function (k) { return String(k).toLowerCase(); }));
+  const REDACT_PATHS = (Array.isArray(CONFIG.redactPaths) ? CONFIG.redactPaths : []).map(String);
+  const OTLP_ENDPOINT = process.env.MLOG_OTLP_ENDPOINT || process.env.MLOG_OTLP_ENDPOINT || CONFIG.otlpEndpoint || '';
   const SAMPLE_RATE = (function () {
     const v = CONFIG.sampleRate === undefined ? 1 : Number(CONFIG.sampleRate);
     return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
@@ -102,7 +104,7 @@
     const wt = require('worker_threads');
     threadInfo = { isMainThread: wt.isMainThread, threadId: wt.threadId || 0 };
   } catch (_) {}
-  globalThis.__console_lens_setTest = function (name) {
+  globalThis.__mlog_setTest = function (name) {
     try {
       currentTestName = name ? String(name).slice(0, 300) : null;
     } catch (_) {}
@@ -125,7 +127,7 @@
     try {
       return JSON.stringify(obj);
     } catch (_) {
-      return '{"v":1,"kind":"log","level":"log","text":"[Console Lens: unserializable entry]","args":[],"ts":' + Date.now() + '}';
+      return '{"v":1,"kind":"log","level":"log","text":"[MLog: unserializable entry]","args":[],"ts":' + Date.now() + '}';
     }
   }
 
@@ -204,7 +206,7 @@
 
   function isProjectFile(file) {
     if (!file) return true;
-    if (process.env.CONSOLE_LENS_CAPTURE_ALL === '1') return true;
+    if (process.env.MLOG_CAPTURE_ALL === '1') return true;
     let rel;
     try {
       rel = path.relative(PROJECT, path.resolve(file));
@@ -212,7 +214,7 @@
       return false;
     }
     if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
-      if (process.env.CONSOLE_LENS_CAPTURE_NODE_MODULES === '1') return true;
+      if (process.env.MLOG_CAPTURE_NODE_MODULES === '1') return true;
       return !path.resolve(file).split(path.sep).includes('node_modules');
     }
     return false;
@@ -452,7 +454,7 @@
   }
 
   function register(active) {
-    if (process.env.CONSOLE_LENS_NO_REGISTER === '1') return;
+    if (process.env.MLOG_NO_REGISTER === '1') return;
     try {
       ensureDir(HOME_DIR);
       let reg = { version: 1, entries: [] };
@@ -533,6 +535,35 @@
     }
     return v;
   }
+  function applyRedactPaths(obj, paths, replaced) {
+    if (!obj || typeof obj !== 'object' || !paths || !paths.length) return;
+    for (const p of paths) {
+      let segs;
+      try {
+        segs = String(p).replace(/^\$\.?/, '').replace(/\[(\d+|\*)\]/g, '.$1').split('.').filter(Boolean);
+      } catch (_) { continue; }
+      const walk = function (cur, idx) {
+        if (!cur || typeof cur !== 'object' || idx >= segs.length) return;
+        const seg = segs[idx];
+        const keys = seg === '*' ? Object.keys(cur) : [seg];
+        for (const k of keys) {
+          if (!(k in cur)) continue;
+          const next = cur[k];
+          if (idx === segs.length - 1) {
+            if (replaced && cur[k] !== undefined && cur[k] !== null) {
+              const sv = String(typeof cur[k] === 'object' ? JSON.stringify(cur[k]) : cur[k]);
+              if (sv.length >= 2) replaced.push(sv);
+            }
+            cur[k] = '[REDACTED]';
+            continue;
+          }
+          if (seg === '*' && Array.isArray(next)) next.forEach(function (item) { walk(item, idx + 1); });
+          else walk(next, idx + 1);
+        }
+      };
+      try { walk(obj, 0); } catch (_) {}
+    }
+  }
   function redactEntry(full) {
     if (!REDACT_ENABLED) return full;
     try {
@@ -543,6 +574,19 @@
       if (full.network && typeof full.network === 'object') full.network = redactDeep(full.network, 0);
       if (full.request && typeof full.request === 'object') full.request = redactDeep(full.request, 0);
       if (full.db && typeof full.db === 'object') full.db = redactDeep(full.db, 0);
+      if (REDACT_PATHS.length) {
+        const replaced = [];
+        applyRedactPaths(full.network, REDACT_PATHS, replaced);
+        applyRedactPaths(full.request, REDACT_PATHS, replaced);
+        applyRedactPaths(full.db, REDACT_PATHS, replaced);
+        applyRedactPaths(full, REDACT_PATHS, replaced);
+        if (replaced.length) {
+          const scrub = function (txt) { let o = txt; for (const v of replaced) { try { o = o.split(v).join('[REDACTED]'); } catch (_) {} } return o; };
+          if (typeof full.text === 'string') full.text = scrub(full.text);
+          if (typeof full.message === 'string') full.message = scrub(full.message);
+          if (typeof full.stack === 'string') full.stack = scrub(full.stack);
+        }
+      }
       if (full.network && typeof full.network === 'object' && full.network.responseBody) full.network.responseBody = redactString(String(full.network.responseBody));
     } catch (_) {}
     return full;
@@ -568,7 +612,7 @@
     }
   }
   function setupRequestContext() {
-    if (process.env.CONSOLE_LENS_REQUESTS === '0') return;
+    if (process.env.MLOG_REQUESTS === '0') return;
     const als = getRequestAls();
     if (!als) return;
     let httpMod;
@@ -665,8 +709,51 @@
       return;
     }
     if (flushTimer) return;
-    flushTimer = setTimeout(function () { flushTimer = null; flushQueue(); }, 40);
+    flushTimer = setTimeout(function () { flushTimer = null; flushQueue(); }, 25);
     if (flushTimer && typeof flushTimer.unref === 'function') flushTimer.unref();
+  }
+  let otlpQueue = [];
+  let otlpTimer = null;
+  function flushOtlp() {
+    if (!otlpQueue.length || !OTLP_ENDPOINT) return;
+    const batch = otlpQueue.splice(0, 100);
+    const endpoint = /\/v1\/(logs|traces|metrics)/.test(OTLP_ENDPOINT) ? OTLP_ENDPOINT : OTLP_ENDPOINT.replace(/\/$/, '') + '/v1/logs';
+    let lib;
+    try { lib = endpoint.indexOf('https:') === 0 ? require('https') : require('http'); } catch (_) { return; }
+    const payload = JSON.stringify({
+      resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: TOOL } }, { key: 'mlog.project', value: { stringValue: PROJECT } }] },
+        scopeLogs: [{ scope: { name: 'mlog', version: VERSION }, logRecords: batch.map(function (e) {
+          const attrs = [];
+          for (const k of ['file', 'line', 'category', 'requestId', 'traceId', 'spanId', 'route', 'testName']) {
+            if (e[k] !== undefined && e[k] !== null && e[k] !== '') attrs.push({ key: 'mlog.' + k, value: { stringValue: String(e[k]) } });
+          }
+          return {
+            timeUnixNano: String(e.ts * 1000000),
+            severityText: String(e.kind === 'error' ? 'ERROR' : e.level || 'INFO').toUpperCase(),
+            body: { stringValue: truncate(String(e.text || e.message || ''), 4000) },
+            attributes: attrs,
+            traceId: e.traceId || undefined,
+            spanId: e.spanId || undefined
+          };
+        }) }] }]
+    });
+    try {
+      const u = new URL(endpoint);
+      const req = lib.request({ hostname: u.hostname, port: u.port || undefined, path: u.pathname + u.search, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } }, function (res) { try { res.resume(); } catch (_) {} });
+      req.on('error', function () {});
+      req.end(payload);
+    } catch (_) {}
+  }
+  function queueOtlp(full) {
+    if (!OTLP_ENDPOINT) return;
+    try {
+      otlpQueue.push(full);
+      if (otlpQueue.length >= 20) { if (otlpTimer) { clearTimeout(otlpTimer); otlpTimer = null; } flushOtlp(); return; }
+      if (!otlpTimer) {
+        otlpTimer = setTimeout(function () { otlpTimer = null; flushOtlp(); }, 2000);
+        if (otlpTimer && otlpTimer.unref) otlpTimer.unref();
+      }
+    } catch (_) {}
   }
   function writeEntry(entry) {
     if (busy) return;
@@ -703,6 +790,7 @@
       redactEntry(full);
       writeQueue.push(safeStringify(full) + '\n');
       scheduleFlush(full.kind === 'error' || full.level === 'error');
+      queueOtlp(full);
       if (Date.now() - lastRegisterTs > 2000) register(true);
     } catch (_) {
     } finally {
@@ -812,7 +900,7 @@
     const orig = console[method];
     if (typeof orig !== 'function') continue;
     originalConsole[method] = orig.bind(console);
-    console[method] = function consoleLensWrapper() {
+    console[method] = function mlogWrapper() {
       const args = Array.prototype.slice.call(arguments);
       try {
         record(method === 'dir' || method === 'table' ? 'log' : method, args);
@@ -824,7 +912,7 @@
   if (typeof console.trace === 'function') {
     const origTrace = console.trace.bind(console);
     originalConsole.trace = origTrace;
-    console.trace = function consoleLensTrace() {
+    console.trace = function mlogTrace() {
       const args = Array.prototype.slice.call(arguments);
       try {
         record('trace', args.length ? args : ['[trace]'], { stack: truncate(userStack(captureStackRaw()), LIMITS.stack) });
@@ -836,7 +924,7 @@
   if (typeof console.assert === 'function') {
     const origAssert = console.assert.bind(console);
     originalConsole.assert = origAssert;
-    console.assert = function consoleLensAssert(condition) {
+    console.assert = function mlogAssert(condition) {
       const args = Array.prototype.slice.call(arguments);
       if (!condition) {
         try {
@@ -851,7 +939,7 @@
     const orig = console[method];
     if (typeof orig !== 'function') return;
     originalConsole[method] = orig.bind(console);
-    console[method] = function consoleLensCustomWrapper() {
+    console[method] = function mlogCustomWrapper() {
       const args = Array.prototype.slice.call(arguments);
       try {
         handler(args);
@@ -889,14 +977,14 @@
   });
 
   function setupPerformanceCapture() {
-    if (process.env.CONSOLE_LENS_PERFORMANCE === '0') return;
+    if (process.env.MLOG_PERFORMANCE === '0') return;
     try {
       const perf = globalThis.performance;
       if (!perf || typeof perf.mark !== 'function' || typeof perf.measure !== 'function') return;
-      if (perf.mark.__consoleLensPatched) return;
+      if (perf.mark.__mlogPatched) return;
       const origMark = perf.mark.bind(perf);
       const origMeasure = perf.measure.bind(perf);
-      const patchedMark = function consoleLensMark(name, options) {
+      const patchedMark = function mlogMark(name, options) {
         try {
           const callsite = captureCallsite();
           writeEntry({
@@ -912,9 +1000,9 @@
         } catch (_) {}
         return origMark(name, options);
       };
-      patchedMark.__consoleLensPatched = true;
+      patchedMark.__mlogPatched = true;
       perf.mark = patchedMark;
-      const patchedMeasure = function consoleLensMeasure(name, startOrOptions, endMark) {
+      const patchedMeasure = function mlogMeasure(name, startOrOptions, endMark) {
         let callsite = { file: null, line: null, column: null };
         try {
           callsite = captureCallsite();
@@ -936,7 +1024,7 @@
         } catch (_) {}
         return entry;
       };
-      patchedMeasure.__consoleLensPatched = true;
+      patchedMeasure.__mlogPatched = true;
       perf.measure = patchedMeasure;
     } catch (_) {}
   }
@@ -945,7 +1033,7 @@
   if (typeof console.time === 'function') {
     const origTime = console.time.bind(console);
     originalConsole.time = origTime;
-    console.time = function consoleLensTime(label) {
+    console.time = function mlogTime(label) {
       const key = label === undefined ? 'default' : String(label);
       try {
         timers.set(key, process.hrtime.bigint());
@@ -957,7 +1045,7 @@
   if (typeof console.timeEnd === 'function') {
     const origTimeEnd = console.timeEnd.bind(console);
     originalConsole.timeEnd = origTimeEnd;
-    console.timeEnd = function consoleLensTimeEnd(label) {
+    console.timeEnd = function mlogTimeEnd(label) {
       const key = label === undefined ? 'default' : String(label);
       try {
         const start = timers.get(key);
@@ -975,7 +1063,7 @@
 
   // ---- Browser log collector (for Vite / browser hook injection) ----
   function setupBrowserCollector() {
-    if (process.env.CONSOLE_LENS_BROWSER === '0') return;
+    if (process.env.MLOG_BROWSER === '0') return;
     let http;
     try {
       http = require('http');
@@ -985,9 +1073,9 @@
     const browserFile = path.join(HOME_DIR, 'projects', PROJECT_ID + '.browser.json');
     const token = crypto.randomBytes(16).toString('hex');
     const allowedLevels = new Set(['log', 'info', 'warn', 'error', 'debug', 'trace', 'time']);
-    const bindHost = process.env.CONSOLE_LENS_BIND_HOST || '127.0.0.1';
-    const publicHost = process.env.CONSOLE_LENS_PUBLIC_HOST || (bindHost === '0.0.0.0' ? '127.0.0.1' : bindHost);
-    const allowedHosts = String(process.env.CONSOLE_LENS_ALLOWED_HOSTS || '')
+    const bindHost = process.env.MLOG_BIND_HOST || '127.0.0.1';
+    const publicHost = process.env.MLOG_PUBLIC_HOST || (bindHost === '0.0.0.0' ? '127.0.0.1' : bindHost);
+    const allowedHosts = String(process.env.MLOG_ALLOWED_HOSTS || '')
       .split(',')
       .map((x) => x.trim())
       .filter(Boolean);
@@ -1072,6 +1160,7 @@
               entry.network = raw.network;
             }
             if (raw.logpoint) entry.logpoint = raw.logpoint;
+            if (raw.testName) entry.testName = truncate(String(raw.testName), 300);
             if (raw.snapshot) entry.snapshot = truncate(String(raw.snapshot), 20000);
             if (raw.componentStack) entry.componentStack = truncate(String(raw.componentStack), 6000);
             writeEntry(entry);
@@ -1104,19 +1193,24 @@
 
   // ---- Network request logging (Node http/https/fetch) ----
   function isCdpDiscoveryUrl(u) {
-    if (!u || process.env.CONSOLE_LENS_CDP === '0') return false;
+    const cdpSet = process.env.MLOG_CDP || process.env.MLOG_CDP;
+    if (!u || cdpSet === '0') return false;
     const m = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):(\d+)(\/json\/(list|version)(\?.*)?)$/i.exec(String(u));
     if (!m) return false;
     const ports = new Set([9222, 9223]);
-    const envPort = process.env.CONSOLE_LENS_CDP;
+    const envPort = cdpSet;
     if (envPort && /^\d+$/.test(envPort)) ports.add(parseInt(envPort, 10));
     return ports.has(parseInt(m[2], 10));
   }
   function setupNetworkCapture() {
-    if (process.env.CONSOLE_LENS_NETWORK === '0') return;
+    if (process.env.MLOG_NETWORK === '0') return;
     function netRecord(level, text, info) {
       if (info && info.file && !isProjectFile(info.file)) return;
       if (info && isCdpDiscoveryUrl(info.url || (info.network && info.network.url))) return;
+      if (info && OTLP_ENDPOINT) {
+        const u = info.url || (info.network && info.network.url) || '';
+        if (u && String(u).indexOf(OTLP_ENDPOINT.replace(/\/v1\/(logs|traces|metrics).*$/, '')) === 0) return;
+      }
       writeEntry(
         Object.assign(
           {
@@ -1358,9 +1452,9 @@
       }
     } catch (_) {}
     try {
-      if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__consoleLensPatched) {
+      if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__mlogPatched) {
         const origFetch = globalThis.fetch;
-        const patchedFetch = function consoleLensFetch(input, init) {
+        const patchedFetch = function mlogFetch(input, init) {
           const method = String((init && init.method) || 'GET').toUpperCase();
           let url = '';
           try {
@@ -1370,14 +1464,33 @@
           } catch (_) {}
           const callsite = captureCallsite();
           const start = process.hrtime.bigint();
+          let args = Array.prototype.slice.call(arguments);
+          let fetchInit = init;
+          try {
+            const st = getRequestAls() && getRequestAls().getStore ? getRequestAls().getStore() : null;
+            if (st && st.traceId && st.spanId) {
+              const h = (init && init.headers) || (input && typeof input === 'object' && input.headers) || undefined;
+              const plain = {};
+              if (h) {
+                if (typeof Headers !== 'undefined' && h instanceof Headers) h.forEach(function (v, k) { plain[k] = v; });
+                else if (Array.isArray(h)) h.forEach(function (kv) { plain[kv[0]] = kv[1]; });
+                else Object.assign(plain, h);
+              }
+              if (!Object.keys(plain).some(function (k) { return k.toLowerCase() === 'traceparent'; })) {
+                plain.traceparent = '00-' + st.traceId + '-' + st.spanId + '-01';
+                fetchInit = Object.assign({}, init || {}, { headers: plain });
+                args[1] = fetchInit;
+              }
+            }
+          } catch (_) {}
           let requestHeaders, requestBody;
           try {
-            const h = (init && init.headers) || (input && typeof input === 'object' && input.headers) || undefined;
+            const h = (fetchInit && fetchInit.headers) || (input && typeof input === 'object' && input.headers) || undefined;
             requestHeaders = headersToObj(h);
-            const b = init && init.body;
+            const b = fetchInit && fetchInit.body;
             if (b !== undefined && b !== null) requestBody = bodyPreview(b, 8000);
           } catch (_) {}
-          return origFetch.apply(this, arguments).then(
+          return origFetch.apply(this, args).then(
             function (res) {
               const ms = Number(process.hrtime.bigint() - start) / 1e6;
               const status = res && res.status;
@@ -1430,15 +1543,113 @@
             }
           );
         };
-        patchedFetch.__consoleLensPatched = true;
+        patchedFetch.__mlogPatched = true;
         globalThis.fetch = patchedFetch;
       }
     } catch (_) {}
   }
 
+  // ---- GraphQL / gRPC capture ----
+  function setupApiCapture() {
+    if (process.env.MLOG_API === '0') return;
+    let Module;
+    try { Module = require('module'); } catch (_) { return; }
+    if (!Module || Module._load.__clApiPatched) return;
+    const origLoad = Module._load;
+    function apiRecord(category, level, text, info) {
+      try {
+        const callsite = captureCallsite();
+        writeEntry(Object.assign({
+          kind: level === 'error' ? 'error' : 'log', level: level, category: category, source: category,
+          text: truncate(text, 4000), args: [truncate(text, 4000)],
+          file: callsite && callsite.file ? callsite.file : null,
+          line: callsite && callsite.line ? callsite.line : null,
+          column: callsite && callsite.column ? callsite.column : null
+        }, info || {}));
+      } catch (_) {}
+    }
+    function wrapGraphql(exp) {
+      try {
+        if (!exp || exp.__clGraphqlWrapped) return;
+        ['graphql', 'execute', 'graphqlSync'].forEach(function (name) {
+          const orig = exp[name];
+          if (typeof orig !== 'function' || orig.__clWrapped) return;
+          const w = function () {
+            const args = Array.prototype.slice.call(arguments);
+            const info = typeof args[0] === 'string' ? { query: args[0], vars: args[1], op: args[2] } : { query: args[0] && args[0].source ? String(args[0].source.body || '') : String(args[0] || ''), op: args[0] && args[0].operationName, vars: args[0] && args[0].variableValues };
+            const start = process.hrtime.bigint();
+            const finish = function (err, res) {
+              const ms = Number(process.hrtime.bigint() - start) / 1e6;
+              const op = (info.op || (info.query && /(?:query|mutation|subscription)\s+(\w+)/.exec(info.query) || [])[1] || 'anonymous');
+              const hasErr = !!err || !!(res && res.errors && res.errors.length);
+              apiRecord('graphql', hasErr ? 'error' : 'info', 'GraphQL[' + op + ']' + (hasErr ? ' ERROR: ' + truncate(String(err && err.message || (res.errors && res.errors[0] && res.errors[0].message) || 'error'), 400) : ' ok') + ' ' + ms.toFixed(1) + 'ms', {
+                graphql: { operation: op, query: truncate(redactString(String(info.query || '').replace(/\s+/g, ' ').trim()), 1000), variables: truncate(JSON.stringify(info.vars || {}), 800), durationMs: Number(ms.toFixed(1)), errors: res && res.errors ? res.errors.length : undefined }
+              });
+            };
+            if (name === 'graphql') {
+              const cbIdx = args.length && typeof args[args.length - 1] === 'function' ? args.length - 1 : -1;
+              if (cbIdx >= 0) { const cb = args[cbIdx]; args[cbIdx] = function (err, res) { finish(err, res); return cb.apply(this, arguments); }; return orig.apply(this, args); }
+            }
+            let out;
+            try { out = orig.apply(this, args); } catch (err) { finish(err); throw err; }
+            if (out && typeof out.then === 'function') out.then(function (res) { finish(null, res); return res; }, function (err) { finish(err); throw err; });
+            return out;
+          };
+          w.__clWrapped = true;
+          exp[name] = w;
+        });
+        exp.__clGraphqlWrapped = true;
+      } catch (_) {}
+    }
+    function wrapGrpc(exp) {
+      try {
+        if (!exp || exp.__clGrpcWrapped) return;
+        const methods = ['makeUnaryRequest', 'makeClientStreamRequest', 'makeServerStreamRequest', 'makeBidiStreamRequest'];
+        function patchProto(proto) {
+          if (!proto || proto.__clGrpcPatched) return;
+          methods.forEach(function (m) {
+            if (typeof proto[m] !== 'function' || proto[m].__clWrapped) return;
+            const orig = proto[m];
+            const w = function () {
+              const args = Array.prototype.slice.call(arguments);
+              const start = process.hrtime.bigint();
+              const name = String(args[0] || m);
+              const finish = function (err) {
+                const ms = Number(process.hrtime.bigint() - start) / 1e6;
+                apiRecord('grpc', err ? 'error' : 'info', 'gRPC ' + name + (err ? ' ERROR ' + truncate(String(err.message || err), 300) : ' ok') + ' ' + ms.toFixed(1) + 'ms', { grpc: { method: name, durationMs: Number(ms.toFixed(1)), ok: !err, error: err ? truncate(String(err.message || err), 500) : undefined } });
+              };
+              const cbIdx = args.length && typeof args[args.length - 1] === 'function' ? args.length - 1 : -1;
+              if (cbIdx >= 0) { const cb = args[cbIdx]; args[cbIdx] = function (err, res) { finish(err); return cb.apply(this, arguments); }; }
+              return orig.apply(this, args);
+            };
+            w.__clWrapped = true;
+            proto[m] = w;
+          });
+          proto.__clGrpcPatched = true;
+        }
+        const origFactory = exp.makeGenericClientConstructor;
+        if (typeof origFactory === 'function' && !origFactory.__clWrapped) {
+          const wrappedFactory = function () { const Cls = origFactory.apply(this, arguments); patchProto(Cls && Cls.prototype); return Cls; };
+          wrappedFactory.__clWrapped = true;
+          exp.makeGenericClientConstructor = wrappedFactory;
+        }
+        if (exp.Client && exp.Client.prototype) patchProto(exp.Client.prototype);
+        exp.__clGrpcWrapped = true;
+      } catch (_) {}
+    }
+    const loader = function (request) {
+      const exp = origLoad.apply(this, arguments);
+      if (request === 'graphql') wrapGraphql(exp);
+      else if (request === '@grpc/grpc-js' || request === 'grpc') wrapGrpc(exp);
+      return exp;
+    };
+    loader.__clApiPatched = true;
+    Module._load = loader;
+  }
+
   // ---- Database query capture (pg, mysql2, better-sqlite3, sqlite3) ----
   function setupDbCapture() {
-    if (process.env.CONSOLE_LENS_DB === '0') return;
+    if (process.env.MLOG_DB === '0') return;
     let Module;
     try { Module = require('module'); } catch (_) { return; }
     if (!Module || typeof Module._load !== 'function' || Module._load.__clDbPatched) return;
@@ -1480,7 +1691,7 @@
         const wrapped = function () {
           const args = Array.prototype.slice.call(arguments);
           let sql = '';
-          try { sql = extractSql ? extractSql(args) : typeof args[0] === 'string' ? args[0] : ''; } catch (_) {}
+          try { sql = extractSql ? extractSql(args, this) : typeof args[0] === 'string' ? args[0] : ''; } catch (_) {}
           if (!sql) return orig.apply(this, arguments);
           const callsite = captureCallsite();
           const startNs = process.hrtime.bigint();
@@ -1493,7 +1704,7 @@
           }
           let out;
           try { out = orig.apply(this, args); } catch (err) { finish(err); throw err; }
-          if (!cbIdx && out && typeof out.then === 'function') {
+          if (cbIdx < 0 && out && typeof out.then === 'function') {
             out = out.then(function (res) { finish(null, res); return res; }, function (err) { finish(err); throw err; });
           }
           return out;
@@ -1522,6 +1733,17 @@
           if (D && D.prototype) {
             ['all', 'get', 'run', 'each', 'exec'].forEach(function (m) { wrapProto(D.prototype, m, 'sqlite'); });
           }
+        } else if (request === 'redis') {
+          if (exp.RedisClient && exp.RedisClient.prototype) wrapProto(exp.RedisClient.prototype, 'sendCommand', 'redis', function (args) { return String((args[0] && args[0].command) || args[0] || ''); });
+        } else if (request === 'ioredis') {
+          if (exp && exp.prototype) {
+            wrapProto(exp.prototype, 'call', 'redis', function (args) { return args.map(String).slice(0, 8).join(' '); });
+            wrapProto(exp.prototype, 'sendCommand', 'redis', function (args) { const c = args[0]; return c ? [c.name].concat(c.args || []).slice(0, 8).join(' ') : ''; });
+          }
+        } else if (request === 'mongoose') {
+          if (exp.Query && exp.Query.prototype) wrapProto(exp.Query.prototype, 'exec', 'mongodb', function (args, self) { return (self && (self.op || 'query')) + ' ' + ((self && self.model && self.model.modelName) || 'Model') + ' ' + JSON.stringify((self && typeof self.getFilter === 'function' && self.getFilter()) || {}); });
+        } else if (request === 'knex') {
+          if (exp.Client && exp.Client.prototype) wrapProto(exp.Client.prototype, 'query', 'knex', function (args) { const a = args[0]; return a && typeof a === 'object' ? (a.sql || '') + (a.bindings ? ' -- ' + JSON.stringify(a.bindings) : '') : String(a || ''); });
         } else if (request === 'better-sqlite3') {
           const D = exp && exp.default ? exp.default : exp;
           if (D && D.prototype && typeof D.prototype.prepare === 'function' && !D.prototype.prepare.__clWrapped) {
@@ -1558,7 +1780,7 @@
     }
     const patchedLoad = function (request) {
       const exp = origLoad.apply(this, arguments);
-      if (request === 'pg' || request === 'mysql2' || request === 'mysql2/promise' || request === 'sqlite3' || request === 'better-sqlite3') {
+      if (request === 'pg' || request === 'mysql2' || request === 'mysql2/promise' || request === 'sqlite3' || request === 'better-sqlite3' || request === 'redis' || request === 'ioredis' || request === 'mongoose' || request === 'knex') {
         patchModule(exp, request);
       }
       return exp;
@@ -1569,11 +1791,11 @@
 
   // ---- WebSocket capture (Node global WebSocket, e.g. Node 22 / undici) ----
   function setupWebSocketCapture() {
-    if (process.env.CONSOLE_LENS_NETWORK === '0') return;
+    if (process.env.MLOG_NETWORK === '0') return;
     const Orig = globalThis.WebSocket;
     if (typeof Orig !== 'function') return;
     try {
-      if (Orig.__consoleLensPatched) return;
+      if (Orig.__mlogPatched) return;
     } catch (_) {}
     function wsRecord(level, text, info) {
       writeEntry(
@@ -1657,7 +1879,7 @@
         }
       });
       try {
-        Orig.__consoleLensPatched = true;
+        Orig.__mlogPatched = true;
       } catch (_) {}
       globalThis.WebSocket = Patched;
     } catch (_) {}
@@ -1665,8 +1887,8 @@
 
   // ---- Logpoints / tracepoints / timepoints via in-process inspector ----
   function setupLogpoints() {
-    if (process.env.CONSOLE_LENS_LOGPOINTS === '0') return;
-    const lpFile = process.env.CONSOLE_LENS_LOGPOINTS_FILE || path.join(HOME_DIR, 'logpoints.json');
+    if (process.env.MLOG_LOGPOINTS === '0') return;
+    const lpFile = process.env.MLOG_LOGPOINTS_FILE || path.join(HOME_DIR, 'logpoints.json');
     if (!fs.existsSync(lpFile)) return;
     let inspector;
     try {
@@ -1928,7 +2150,7 @@
 
   // ---- Browser CDP capture (Chrome/Edge remote debugging, zero dependencies) ----
   function setupCdpCapture() {
-    const cdpEnv = process.env.MLOG_CDP || process.env.CONSOLE_LENS_CDP;
+    const cdpEnv = process.env.MLOG_CDP || process.env.MLOG_CDP;
     if (!cdpEnv || cdpEnv === '0' || cdpEnv === 'false') return;
     let http;
     try {
@@ -1944,8 +2166,8 @@
       const scriptUrls = new Map();
       const logpoints = (function () {
         try {
-          const lpFile = process.env.CONSOLE_LENS_LOGPOINTS_FILE || path.join(HOME_DIR, 'logpoints.json');
-          if (!fs.existsSync(lpFile) || process.env.CONSOLE_LENS_LOGPOINTS === '0') return [];
+          const lpFile = process.env.MLOG_LOGPOINTS_FILE || path.join(HOME_DIR, 'logpoints.json');
+          if (!fs.existsSync(lpFile) || process.env.MLOG_LOGPOINTS === '0') return [];
           const parsed = JSON.parse(fs.readFileSync(lpFile, 'utf8'));
           const arr = Array.isArray(parsed) ? parsed : parsed && parsed.logpoints;
           return (arr || []).filter((lp) => lp && lp.file && lp.line && lp.enabled !== false).slice(0, 100);
@@ -2177,7 +2399,7 @@
         const stack = exc.description && exc.description.indexOf('\n') >= 0 ? exc.description.split('\n').slice(1).join('\n') : formatCdpStack(details.stackTrace);
         const frame = details.stackTrace && details.stackTrace.callFrames && details.stackTrace.callFrames[0];
         const file = frame && frame.url ? browserUrlToLocal(frame.url) : details.url ? browserUrlToLocal(details.url) : null;
-        writeEntry({
+        const entry = {
           kind: 'error',
           level: 'error',
           text: truncate(message.split('\n')[0], 4000),
@@ -2190,7 +2412,26 @@
           column: frame ? Number(frame.columnNumber) + 1 : null,
           tool: 'browser',
           source: 'cdp'
-        });
+        };
+        let done = false;
+        const finishShot = function () { if (done) return; done = true; writeEntry(entry); };
+        try {
+          client.send('Page.captureScreenshot', { format: 'png' }, function (err, res) {
+            try {
+              if (!err && res && res.data) {
+                const dir = path.join(HOME_DIR, 'screenshots');
+                ensureDir(dir);
+                const fp = path.join(dir, SESSION_ID + '-' + Date.now() + '.png');
+                fs.writeFileSync(fp, Buffer.from(res.data, 'base64'), { mode: 0o600 });
+                try { fs.chmodSync(fp, 0o600); } catch (_) {}
+                entry.screenshot = fp;
+              }
+            } catch (_) {}
+            finishShot();
+          });
+          const t = setTimeout(finishShot, 800);
+          if (t && t.unref) t.unref();
+        } catch (_) { finishShot(); }
         return;
       }
       if (method === 'Log.entryAdded') {
@@ -2386,6 +2627,7 @@
       const client = createWsClient(wsUrl, {
         open: function () {
           client.send('Runtime.enable', {}, function () {});
+          client.send('Page.enable', {}, function () {});
           client.send('Log.enable', {}, function () {});
           client.send('Network.enable', {}, function () {});
           client.send('Debugger.enable', {}, function () {});
@@ -2406,7 +2648,7 @@
     } else if (cdpEnv && /^\d+$/.test(cdpEnv)) {
       baseUrls.push('http://127.0.0.1:' + cdpEnv);
     } else {
-      const port = Number(process.env.CONSOLE_LENS_CDP_PORT) || 9222;
+      const port = Number(process.env.MLOG_CDP_PORT) || 9222;
       baseUrls.push('http://127.0.0.1:' + port);
       baseUrls.push('http://127.0.0.1:' + (port + 1));
     }
@@ -2451,6 +2693,9 @@
     setupDbCapture();
   } catch (_) {}
   try {
+    setupApiCapture();
+  } catch (_) {}
+  try {
     setupLogpoints();
   } catch (_) {}
   try {
@@ -2468,12 +2713,9 @@
 
   try {
     process.on('exit', function () {
-      try {
-        flushQueue();
-      } catch (_) {}
-      try {
-        register(false);
-      } catch (_) {}
+      try { flushQueue(); } catch (_) {}
+      try { flushOtlp(); } catch (_) {}
+      try { register(false); } catch (_) {}
     });
   } catch (_) {}
 

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
+import { getConfig } from './config';
 import * as path from 'path';
-import { LogEntry, LogStore } from './logStore';
+import { homeDir, LogEntry, LogStore } from './logStore';
 
 function nonce(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -47,6 +48,7 @@ function toViewEntry(e: LogEntry): any {
     db: (e as any).db || null,
     snapshot: (e as any).snapshot || '',
     componentStack: (e as any).componentStack || '',
+    screenshot: (e as any).screenshot || '',
     args: Array.isArray(e.args) ? e.args : []
   };
 }
@@ -95,10 +97,10 @@ export class LogViewerPanel {
   private constructor(store: LogStore, extensionUri: vscode.Uri) {
     this.store = store;
     this.panel = vscode.window.createWebviewPanel(
-      'consoleLens.viewer',
+      'mlog.viewer',
       'MLog: Log Viewer',
       vscode.ViewColumn.One,
-      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [extensionUri] }
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [extensionUri, vscode.Uri.file(path.join(homeDir(), 'screenshots'))] }
     );
     this.panel.webview.html = this.html();
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
@@ -126,13 +128,15 @@ export class LogViewerPanel {
     } else if (msg.type === 'compare') {
       this.compare(msg.a, msg.b);
     } else if (msg.type === 'export') {
-      vscode.commands.executeCommand('consoleLens.exportLogs');
+      vscode.commands.executeCommand('mlog.exportLogs');
     } else if (msg.type === 'compareRuns') {
-      vscode.commands.executeCommand('consoleLens.compareRuns');
+      vscode.commands.executeCommand('mlog.compareRuns');
     } else if (msg.type === 'exportBundle') {
-      vscode.commands.executeCommand('consoleLens.exportBundle');
+      vscode.commands.executeCommand('mlog.exportBundle');
     } else if (msg.type === 'copy' && typeof msg.text === 'string' && msg.text.length < 300000) {
       vscode.env.clipboard.writeText(msg.text);
+    } else if (msg.type === 'copyCurl' && typeof msg.ts === 'number') {
+      vscode.commands.executeCommand('mlog.copyCurl', msg.ts);
     }
   }
 
@@ -149,7 +153,12 @@ export class LogViewerPanel {
 
   private post(): void {
     const entries = this.store.workspaceEntries().slice(-1500).map(toViewEntry);
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    for (const e of entries) {
+      if (e.screenshot) {
+        try { e.screenshotUri = this.panel.webview.asWebviewUri(vscode.Uri.file(e.screenshot)).toString(); } catch {}
+      }
+    }
+    const cfg = getConfig();
     const autoScroll = cfg.get<boolean>('viewerAutoScroll', true);
     const logColor = cfg.get<string>('logColor', '#4FC3F7') || '#4FC3F7';
     const recentWindowMs = Math.max(5, cfg.get<number>('recentHighlightSeconds', 180)) * 1000;
@@ -163,133 +172,210 @@ export class LogViewerPanel {
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${n}';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${n}'; img-src 'self' data: ${this.panel.webview.cspSource};" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>MLog</title>
 <style>
-  body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 0; margin: 0; }
-  header { position: sticky; top: 0; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-bottom: 1px solid var(--vscode-panel-border, #4444); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; z-index: 3; }
-  header h1 { font-size: 1.05em; margin: 0 8px 0 0; font-weight: 600; }
-  input, select, button { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); border-radius: 3px; padding: 3px 6px; font: inherit; }
-  button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; cursor: pointer; padding: 4px 9px; }
-  button.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-  button:disabled { opacity: .5; cursor: default; }
-  input[type=search] { min-width: 160px; flex: 1; }
-  label.chk { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
-  .count { opacity: .7; margin-left: auto; white-space: nowrap; }
-  #breadcrumb { display: none; position: sticky; top: 49px; background: var(--vscode-editorWidget-background, #252526); border-bottom: 1px solid var(--vscode-panel-border, #4444); padding: 3px 12px; font-size: .88em; z-index: 2; font-family: var(--vscode-editor-font-family); }
-  #compareBar { display: none; position: sticky; top: 49px; background: var(--vscode-editorWidget-background, #252526); border-bottom: 1px solid var(--vscode-panel-border, #4444); padding: 5px 12px; z-index: 2; gap: 8px; align-items: center; }
-  #list { padding: 4px 0; }
-  .row { display: grid; grid-template-columns: 22px 84px 58px minmax(0, 1fr); gap: 6px; padding: 3px 12px; border-bottom: 1px solid var(--vscode-panel-border, #3332); align-items: start; }
-  .row:hover { background: var(--vscode-list-hoverBackground); }
-  .row.hl { box-shadow: inset 3px 0 0 var(--hl-color, #888); }
-  .row .sel { padding-top: 3px; }
-  .time { opacity: .65; font-variant-numeric: tabular-nums; font-family: var(--vscode-editor-font-family); font-size: .88em; padding-top: 1px; white-space: nowrap; }
-  .lvl { font-weight: 600; font-size: .8em; text-transform: uppercase; padding-top: 2px; }
-  .lvl.error { color: var(--vscode-editorError-foreground, #f48771); }
-  .lvl.warn { color: var(--vscode-editorWarning-foreground, #cca700); }
-  .lvl.info, .lvl.debug, .lvl.trace { color: var(--vscode-editorInfo-foreground, #75beff); }
+  :root {
+    --cl-accent: #4FC3F7; --cl-accent-soft: rgba(79, 195, 247, 0.12); --cl-accent-border: rgba(79, 195, 247, 0.38);
+    --cl-red: #FF6B6B; --cl-amber: #FFD166; --cl-violet: #A78BFA; --cl-green: #34D399; --cl-pink: #F472B6; --cl-blue: #60A5FA;
+    --cl-muted: var(--vscode-descriptionForeground, #94a3b8);
+    --cl-panel: var(--vscode-sideBar-background, var(--vscode-editor-background, #111827));
+    --cl-border: rgba(148, 163, 184, 0.18); --cl-surface: rgba(148, 163, 184, 0.06);
+    --cl-mono: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    --cl-ui: var(--vscode-font-family, system-ui, -apple-system, "Segoe UI", sans-serif);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { font-family: var(--cl-ui); font-size: var(--vscode-font-size, 13px); color: var(--vscode-foreground); padding: 0; margin: 0; background: var(--vscode-editor-background, #0f172a); -webkit-font-smoothing: antialiased; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: rgba(79, 195, 247, 0.28); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(79, 195, 247, 0.5); background-clip: padding-box; border: 2px solid transparent; }
+  header#appHeader { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 14px; padding: 9px 16px; background: color-mix(in srgb, var(--cl-panel) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--cl-border); }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: max-content; }
+  .logo { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-size: 17px; font-weight: 800; color: #04121f; background: linear-gradient(135deg, #7dd3fc 0%, var(--cl-accent) 45%, #818cf8 100%); box-shadow: 0 4px 18px rgba(79, 195, 247, 0.35); }
+  .brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+  .brand-name { font-weight: 750; font-size: 1.08em; letter-spacing: 0.02em; }
+  .brand-sub { font-size: 0.68em; color: var(--cl-muted); letter-spacing: 0.12em; text-transform: uppercase; margin-top: 2px; }
+  .search-box { position: relative; flex: 1; min-width: 180px; max-width: 560px; }
+  .search-box .search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--cl-muted); font-size: 1.05em; pointer-events: none; }
+  .search-box input#search { width: 100%; padding-left: 32px; height: 34px; border-radius: 10px; font-size: 0.95em; }
+  .header-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .live-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.72em; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--cl-border); color: var(--cl-muted); white-space: nowrap; }
+  .live-pill.on { color: var(--cl-green); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.1); }
+  .live-pill.on::before { content: '●'; animation: pulse 1.4s ease-in-out infinite; }
+  .live-pill.off::before { content: '○'; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  input, select, button { font-family: inherit; font-size: 0.9em; color: var(--vscode-input-foreground, var(--vscode-foreground)); background: var(--vscode-input-background, rgba(148, 163, 184, 0.1)); border: 1px solid var(--cl-border); border-radius: 8px; padding: 4px 9px; height: 28px; outline: none; transition: border-color 0.12s, background 0.12s, box-shadow 0.12s, transform 0.08s; }
+  input:hover, select:hover, button:hover { border-color: var(--cl-accent-border); }
+  input:focus, select:focus { border-color: var(--cl-accent); box-shadow: 0 0 0 2px var(--cl-accent-soft); }
+  input[type="search"], input[type="number"] { font-family: var(--cl-mono); font-size: 0.86em; }
+  input::placeholder { color: var(--cl-muted); opacity: 0.75; }
+  button { cursor: pointer; background: var(--vscode-button-background, #0ea5e9); color: var(--vscode-button-foreground, #03121d); border-color: transparent; font-weight: 600; white-space: nowrap; }
+  button:hover { filter: brightness(1.08); border-color: transparent; }
+  button:active { transform: translateY(1px); }
+  button.secondary { background: var(--cl-surface); color: var(--vscode-foreground); border: 1px solid var(--cl-border); font-weight: 500; }
+  button.secondary:hover { background: var(--cl-accent-soft); border-color: var(--cl-accent-border); color: var(--cl-accent); }
+  label.chk { display: inline-flex; gap: 5px; align-items: center; height: 28px; padding: 0 9px; border: 1px solid var(--cl-border); border-radius: 8px; font-size: 0.82em; color: var(--cl-muted); cursor: pointer; user-select: none; background: transparent; transition: border-color 0.12s, background 0.12s, color 0.12s; white-space: nowrap; }
+  label.chk:hover { border-color: var(--cl-accent-border); color: var(--vscode-foreground); }
+  label.chk:has(input:checked) { background: var(--cl-accent-soft); border-color: var(--cl-accent-border); color: var(--cl-accent); }
+  label.chk input { accent-color: var(--cl-accent); width: 13px; height: 13px; margin: 0; }
+  .count { margin-left: auto; padding: 4px 11px; border-radius: 999px; font-family: var(--cl-mono); font-size: 0.76em; color: var(--cl-accent); background: var(--cl-accent-soft); border: 1px solid var(--cl-accent-border); white-space: nowrap; }
+  .toolbar { position: sticky; top: 51px; z-index: 5; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding: 8px 16px; background: color-mix(in srgb, var(--cl-panel) 92%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--cl-border); }
+  .tb-group { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px 2px 2px; border-radius: 10px; }
+  .tb-group + .tb-group { border-left: 1px solid var(--cl-border); padding-left: 10px; }
+  .tb-label { font-size: 0.68em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cl-muted); margin-right: 2px; }
+  #breadcrumb { display: none; margin: 8px 16px 0; padding: 6px 11px; border-left: 3px solid var(--cl-accent); border-radius: 0 8px 8px 0; background: var(--cl-accent-soft); font-family: var(--cl-mono); font-size: 0.8em; color: var(--cl-accent); }
+  #compareBar { display: none; position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 20; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 999px; background: var(--cl-panel); border: 1px solid var(--cl-accent-border); box-shadow: 0 12px 34px rgba(0,0,0,0.38); }
+  #compareBar #compareText { font-size: 0.84em; color: var(--cl-accent); font-weight: 600; }
+  #help { margin: 8px 16px 0; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--cl-border); border-left: 3px solid var(--cl-accent); background: linear-gradient(135deg, var(--cl-accent-soft), transparent 60%); font-size: 0.88em; line-height: 1.7; color: var(--cl-muted); }
+  #help b { color: var(--vscode-foreground); }
+  code, kbd { font-family: var(--cl-mono); background: rgba(79, 195, 247, 0.1); color: var(--cl-accent); padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(79, 195, 247, 0.2); font-size: 0.92em; }
+  #list { padding: 10px 14px 48px; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: grid; grid-template-columns: 20px 84px 96px minmax(0, 1fr); gap: 9px; align-items: flex-start; padding: 9px 12px 9px 9px; border-radius: 11px; border: 1px solid rgba(148, 163, 184, 0.14); border-left: 3px solid rgba(148, 163, 184, 0.45); background: rgba(148, 163, 184, 0.035); transition: background 0.12s, border-color 0.12s, box-shadow 0.12s; }
+  .row:hover { background: var(--vscode-list-hoverBackground, rgba(148, 163, 184, 0.09)); border-color: rgba(148, 163, 184, 0.28); box-shadow: 0 2px 12px rgba(0,0,0,0.12); }
+  .row.sev-log { border-left-color: var(--cl-accent); }
+  .row.sev-error { border-left-color: var(--cl-red); background: linear-gradient(90deg, rgba(255, 107, 107, 0.09), rgba(255, 107, 107, 0.015) 45%, transparent); }
+  .row.sev-warn { border-left-color: var(--cl-amber); background: linear-gradient(90deg, rgba(255, 209, 102, 0.075), transparent 45%); }
+  .row.sev-network { border-left-color: var(--cl-violet); background: linear-gradient(90deg, rgba(167, 139, 250, 0.08), transparent 45%); }
+  .row.sev-db { border-left-color: var(--cl-green); background: linear-gradient(90deg, rgba(52, 211, 153, 0.07), transparent 45%); }
+  .row.sev-graphql { border-left-color: var(--cl-pink); background: linear-gradient(90deg, rgba(244, 114, 182, 0.07), transparent 45%); }
+  .row.sev-request { border-left-color: var(--cl-blue); }
+  .row.hl { box-shadow: inset 4px 0 0 var(--hl-color, var(--cl-accent)); }
+  .row.focus-row { outline: 2px solid var(--cl-accent); outline-offset: 1px; background: var(--cl-accent-soft); }
+  .row.selected { background: var(--cl-accent-soft); }
+  .row .sel { accent-color: var(--cl-accent); width: 14px; height: 14px; margin: 3px 0 0 1px; cursor: pointer; }
+  .time { font-family: var(--cl-mono); font-size: 0.78em; color: var(--cl-muted); white-space: nowrap; padding-top: 3px; font-variant-numeric: tabular-nums; }
+  .lvl { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 2px 8px; border-radius: 999px; font-size: 0.71em; font-weight: 750; letter-spacing: 0.045em; text-transform: uppercase; border: 1px solid rgba(148, 163, 184, 0.25); color: var(--cl-muted); background: rgba(148, 163, 184, 0.08); white-space: nowrap; line-height: 1.5; }
+  .row.sev-log .lvl, .lvl.log, .lvl.info, .lvl.debug, .lvl.trace { color: var(--cl-accent); border-color: var(--cl-accent-border); background: var(--cl-accent-soft); }
+  .lvl.error, .row.sev-error .lvl { color: var(--cl-red); border-color: rgba(255, 107, 107, 0.45); background: rgba(255, 107, 107, 0.12); }
+  .lvl.warn, .row.sev-warn .lvl { color: var(--cl-amber); border-color: rgba(255, 209, 102, 0.45); background: rgba(255, 209, 102, 0.1); }
+  .row.sev-network .lvl { color: var(--cl-violet); border-color: rgba(167, 139, 250, 0.45); background: rgba(167, 139, 250, 0.12); }
+  .row.sev-db .lvl { color: var(--cl-green); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.11); }
+  .row.sev-graphql .lvl { color: var(--cl-pink); border-color: rgba(244, 114, 182, 0.45); background: rgba(244, 114, 182, 0.11); }
+  .row.sev-request .lvl { color: var(--cl-blue); border-color: rgba(96, 165, 250, 0.45); background: rgba(96, 165, 250, 0.11); }
   .main { min-width: 0; }
-  .row.recent-log .text, .row.recent-log .lvl, .row.recent-log .time { color: var(--cl-log, #4FC3F7); }
-  .row.old .text, .row.old .lvl, .row.old .time, .row.old .meta { opacity: .5; }
-  .row.focus-row { outline: 2px solid var(--cl-log, #4FC3F7); outline-offset: -2px; background: rgba(79, 195, 247, 0.08); }
-  .text { white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family); }
-  .meta { font-size: .85em; opacity: .75; margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .meta a { color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: none; }
+  .text { white-space: pre-wrap; word-break: break-word; font-family: var(--cl-mono); font-size: 0.92em; line-height: 1.5; color: var(--vscode-foreground); }
+  .row.recent-log .text { color: var(--cl-log, #4FC3F7); }
+  .row.old .text, .row.old .lvl, .row.old .time, .row.old .meta { opacity: 0.5; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; font-size: 0.76em; color: var(--cl-muted); }
+  .meta a { color: var(--cl-accent); text-decoration: none; font-family: var(--cl-mono); padding: 1px 0; }
   .meta a:hover { text-decoration: underline; }
-  .copy-btn { font-size: .78em; padding: 1px 6px; margin-left: 6px; }
-  .meta .req, .meta .test-name { margin-left: 6px; padding: 0 5px; border-radius: 3px; background: rgba(79,195,247,.14); color: var(--cl-log, #4FC3F7); cursor: pointer; }
-  .meta .test-name { cursor: default; background: rgba(180,140,255,.16); color: #c8b6ff; }
-  .badge { display: inline-block; font-size: .78em; font-weight: 700; color: #fff; background: var(--hl-color, #666); border-radius: 8px; padding: 0 6px; }
-  pre.stack { margin: 4px 0 0; padding: 4px 6px; background: var(--vscode-textCodeBlock-background, #8881); border-radius: 3px; overflow-x: auto; font-size: .88em; white-space: pre-wrap; }
-  .tree { margin-top: 4px; font-family: var(--vscode-editor-font-family); font-size: .9em; }
-  .json-box { margin-top: 4px; }
-  .json-box summary { cursor: pointer; font-size: .85em; color: var(--cl-log, #4FC3F7); }
-  pre.json-pretty { margin: 4px 0 0; padding: 6px 8px; background: var(--vscode-textCodeBlock-background, #8881); border-left: 2px solid var(--cl-log, #4FC3F7); border-radius: 3px; color: var(--cl-log, #4FC3F7); font-family: var(--vscode-editor-font-family); font-size: .9em; white-space: pre; overflow-x: auto; }
-  .tree details { margin-left: 12px; border-left: 1px dotted var(--vscode-tree-indentGuidesStroke, #5555); padding-left: 8px; }
-  .tree summary { cursor: pointer; }
-  .tree .prim { color: var(--vscode-debugTokenExpression-string, #ce9178); }
-  .tree .num { color: var(--vscode-debugTokenExpression-number, #b5cea8); }
-  .tree .key { color: var(--vscode-debugTokenExpression-name, #9cdcfe); }
+  .meta .req, .meta .badge, .meta .test-name { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-family: var(--cl-mono); font-size: 0.94em; background: var(--cl-accent-soft); border: 1px solid var(--cl-accent-border); color: var(--cl-accent); }
+  .meta .req { cursor: pointer; }
+  .meta .badge { background: color-mix(in srgb, var(--hl-color) 18%, transparent); border-color: var(--hl-color); color: var(--hl-color); }
+  .meta .test-name { color: var(--cl-amber); border-color: rgba(255,209,102,.35); background: rgba(255,209,102,.08); }
+  button.copy-btn { height: auto; padding: 2px 8px; font-size: 0.72em; font-weight: 500; border-radius: 6px; }
+  .tree { margin-top: 8px; padding: 8px 11px; border-radius: 9px; background: rgba(15, 23, 42, 0.35); border: 1px solid var(--cl-border); font-family: var(--cl-mono); font-size: 0.86em; line-height: 1.5; }
+  .tree details { margin-left: 10px; border-left: 1px dotted rgba(148, 163, 184, 0.35); padding-left: 9px; }
+  .tree summary { cursor: pointer; color: var(--cl-accent); }
+  .tree .prim { color: var(--vscode-debugTokenExpression-string, #a5d6ff); }
+  .tree .num { color: var(--vscode-debugTokenExpression-number, #86efac); }
+  .tree .key { color: var(--vscode-debugTokenExpression-name, #7dd3fc); }
   .tree .node { cursor: pointer; }
-  .group-head { position: sticky; top: 49px; background: var(--vscode-sideBar-background, #252526); padding: 4px 12px; font-size: .88em; font-weight: 600; border-bottom: 1px solid var(--vscode-panel-border, #4444); display: flex; justify-content: space-between; gap: 8px; }
-  .empty { padding: 24px; opacity: .7; text-align: center; }
-  .map-row { display: grid; grid-template-columns: minmax(0, 1fr) 60px 60px 90px; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--vscode-panel-border, #3332); cursor: pointer; font-family: var(--vscode-editor-font-family); font-size: .92em; }
-  .map-row:hover { background: var(--vscode-list-hoverBackground); }
-  .map-row .num { text-align: right; opacity: .85; }
-  .map-row .err { color: var(--vscode-editorError-foreground, #f48771); }
-  .wf-row { display: grid; grid-template-columns: 150px minmax(90px, 1fr) 75px; gap: 8px; padding: 3px 12px; align-items: center; font-family: var(--vscode-editor-font-family); font-size: .88em; }
-  .wf-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-  .wf-track { background: var(--vscode-input-background, #3333); border-radius: 3px; height: 12px; overflow: hidden; }
-  .wf-bar { height: 12px; background: var(--cl-log, #4FC3F7); border-radius: 3px; min-width: 2px; }
-  .wf-bar.err { background: var(--vscode-editorError-foreground, #f14c4c); }
-  .wf-ms { text-align: right; opacity: .8; }
-  .net-label { font-size: .82em; color: var(--cl-log, #4FC3F7); margin-top: 5px; opacity: .9; }
-  .net-error { color: var(--vscode-editorError-foreground, #f14c4c); margin-top: 4px; font-family: var(--vscode-editor-font-family); white-space: pre-wrap; }
-  .map-head { display: grid; grid-template-columns: minmax(0, 1fr) 60px 60px 90px; gap: 8px; padding: 4px 12px; font-size: .8em; text-transform: uppercase; opacity: .65; border-bottom: 1px solid var(--vscode-panel-border, #4444); }
+  .json-box { margin-top: 7px; }
+  .json-box summary { cursor: pointer; font-size: 0.8em; color: var(--cl-accent); font-weight: 600; letter-spacing: 0.02em; width: fit-content; padding: 2px 0; }
+  .json-box summary:hover { text-decoration: underline; }
+  pre.json-pretty { margin: 6px 0 0; padding: 10px 12px; background: rgba(15, 23, 42, 0.4); border: 1px solid var(--cl-border); border-left: 3px solid var(--cl-accent); border-radius: 9px; color: var(--cl-log, #4FC3F7); font-family: var(--cl-mono); font-size: 0.84em; line-height: 1.5; white-space: pre; overflow-x: auto; }
+  pre.stack { margin: 6px 0 0; padding: 9px 11px; background: rgba(255, 107, 107, 0.07); border: 1px solid rgba(255, 107, 107, 0.22); border-left: 3px solid var(--cl-red); border-radius: 9px; font-family: var(--cl-mono); font-size: 0.84em; white-space: pre-wrap; overflow-x: auto; color: var(--vscode-foreground); }
+  .net-box summary { color: var(--cl-violet); }
+  .net-box pre.json-pretty { border-left-color: var(--cl-violet); }
+  .net-label { font-size: 0.82em; color: var(--cl-violet); margin-top: 6px; font-weight: 600; }
+  .net-error { color: var(--cl-red); margin-top: 4px; font-family: var(--cl-mono); white-space: pre-wrap; font-size: 0.86em; }
+  .group-head { position: sticky; top: 102px; z-index: 3; display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 6px 12px; border-radius: 9px; background: color-mix(in srgb, var(--cl-panel) 86%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--cl-border); border-left: 3px solid var(--cl-accent); font-family: var(--cl-mono); font-size: 0.8em; font-weight: 600; }
+  .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 72px 24px; color: var(--cl-muted); }
+  .empty-icon { width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; font-size: 27px; color: var(--cl-accent); background: var(--cl-accent-soft); border: 1px solid var(--cl-accent-border); box-shadow: 0 10px 32px rgba(79, 195, 247, 0.14); margin-bottom: 16px; }
+  .empty-title { font-size: 1.08em; font-weight: 650; color: var(--vscode-foreground); margin-bottom: 6px; }
+  .empty-sub { max-width: 540px; line-height: 1.6; font-size: 0.9em; }
+  .empty-sub kbd { margin: 0 2px; }
+  .map-head { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px 96px; gap: 8px; padding: 6px 13px; font-size: 0.7em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cl-muted); border-bottom: 1px solid var(--cl-border); margin-bottom: 4px; }
   .map-head .num { text-align: right; }
-  .help { padding: 10px 12px; background: var(--vscode-textCodeBlock-background, #8881); border-bottom: 1px solid var(--vscode-panel-border, #4444); font-size: .92em; }
-  code { font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background, #8882); padding: 1px 4px; border-radius: 3px; }
+  .map-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px 96px; gap: 8px; padding: 9px 13px; margin: 4px 0; border: 1px solid rgba(148, 163, 184, 0.14); border-radius: 10px; cursor: pointer; font-family: var(--cl-mono); font-size: 0.88em; background: rgba(148, 163, 184, 0.035); transition: border-color 0.12s, background 0.12s; }
+  .map-row:hover { background: var(--vscode-list-hoverBackground, rgba(148, 163, 184, 0.09)); border-color: var(--cl-accent-border); }
+  .map-row .num { text-align: right; opacity: 0.85; }
+  .map-row .err { color: var(--cl-red); opacity: 1; font-weight: 700; }
+  .wf-row { display: grid; grid-template-columns: 190px minmax(90px, 1fr) 78px; gap: 10px; padding: 5px 13px; align-items: center; font-family: var(--cl-mono); font-size: 0.86em; border-radius: 8px; }
+  .wf-row:hover { background: var(--vscode-list-hoverBackground, rgba(148, 163, 184, 0.07)); }
+  .wf-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; color: var(--vscode-foreground); }
+  .wf-track { background: rgba(148, 163, 184, 0.14); border-radius: 999px; height: 14px; overflow: hidden; }
+  .wf-bar { height: 14px; background: linear-gradient(90deg, var(--cl-accent), var(--cl-violet)); border-radius: 999px; min-width: 3px; transition: width 0.2s ease; }
+  .wf-bar.err { background: linear-gradient(90deg, #fb7185, var(--cl-red)); }
+  .wf-ms { text-align: right; color: var(--cl-muted); font-variant-numeric: tabular-nums; }
+  .help { padding: 10px 12px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>MLog</h1>
-  <select id="level" title="Nivel">
-    <option value="all">Todos</option>
-    <option value="errors">Errores</option>
-    <option value="warn">warn</option>
-    <option value="info">info / debug / trace</option>
-    <option value="log">log</option>
-    <option value="time">time</option>
-    <option value="network">network</option>
-    <option value="logpoints">logpoints</option>
-  </select>
-  <input id="search" type="search" placeholder="Buscar texto o archivo…" />
-  <input id="fileFilter" type="search" placeholder="Archivo…" style="min-width:110px;max-width:180px" title="Filtrar por archivo" />
-  <input id="lineMin" type="number" placeholder="Línea ≥" style="width:74px" title="Línea mínima" />
-  <input id="lineMax" type="number" placeholder="Línea ≤" style="width:74px" title="Línea máxima" />
-  <input id="requestFilter" type="search" placeholder="Request ID" style="min-width:90px;max-width:140px" title="Filtrar por request-id (correlación HTTP)" />
-  <select id="session" title="Sesión / proceso"><option value="all">Todas las sesiones</option></select>
-  <label class="chk"><input type="checkbox" id="lastRun" /> último run</label>
-  <select id="viewMode" title="Vista">
-    <option value="list">lista</option>
-    <option value="map">mapa</option>
-    <option value="waterfall">waterfall</option>
-  </select>
-  <select id="pageLimit" title="Máximo de entradas renderizadas (las más recientes)">
-    <option value="300">300</option>
-    <option value="500">500</option>
-    <option value="1000">1000</option>
-    <option value="0">Todas</option>
-  </select>
-  <select id="timeMode" title="Formato de fecha/hora">
-    <option value="time">Hora</option>
-    <option value="datetime">Fecha + hora</option>
-    <option value="relative">Relativo al inicio</option>
-    <option value="delta">Delta anterior</option>
-  </select>
-  <label class="chk"><input type="checkbox" id="dedupe" checked title="Colapsar logs idénticos consecutivos con contador ×N" /> dedupe</label>
-  <label class="chk"><input type="checkbox" id="tree" checked /> árbol</label>
-  <label class="chk"><input type="checkbox" id="stacks" /> stacks</label>
-  <label class="chk"><input type="checkbox" id="group" /> agrupar</label>
-  <button id="exportBtn" class="secondary" title="Exportar JSON/CSV">Exportar</button>
-  <button id="resetFilters" class="secondary" title="Quitar todos los filtros (nivel, búsqueda, archivo, líneas, request, sesión, último run)">Quitar filtros</button>
-  <button id="compareRunsBtn" class="secondary" title="Comparar la última ejecución con la anterior (errores nuevos/resueltos, duración)">Comparar runs</button>
-  <button id="exportBundleBtn" class="secondary" title="Exportar bundle de la sesión (HTML/JSON)">Bundle</button>
-  <button id="replayBtn" class="secondary" title="Reproducir las entradas filtradas paso a paso">Replay</button>
-  <button id="clear" class="secondary" title="Vaciar logs">Limpiar</button>
-  <button id="helpBtn" class="secondary">Ayuda</button>
-  <span class="count" id="count"></span>
+<header id="appHeader">
+  <div class="brand">
+    <div class="logo">◈</div>
+    <div class="brand-text"><span class="brand-name">MLog</span><span class="brand-sub">runtime console</span></div>
+  </div>
+  <div class="search-box"><span class="search-icon">⌕</span><input id="search" type="search" placeholder="Buscar texto, archivo, traceId, request…" /></div>
+  <div class="header-right">
+    <span class="live-pill off" id="livePill">inactivo</span>
+    <button id="helpBtn" class="secondary" title="Ayuda y atajos">?</button>
+  </div>
 </header>
+<nav class="toolbar" id="mainToolbar">
+  <div class="tb-group">
+    <span class="tb-label">Filtro</span>
+    <select id="level" title="Nivel">
+      <option value="all">Todos</option>
+      <option value="errors">Errores</option>
+      <option value="warn">warn</option>
+      <option value="info">info / debug / trace</option>
+      <option value="log">log</option>
+      <option value="time">time</option>
+      <option value="network">network</option>
+      <option value="logpoints">logpoints</option>
+    </select>
+    <select id="session" title="Sesión / proceso"><option value="all">Todas las sesiones</option></select>
+    <input id="fileFilter" type="search" placeholder="Archivo…" style="min-width:100px;max-width:180px" title="Filtrar por archivo" />
+    <input id="lineMin" type="number" placeholder="Línea ≥" style="width:76px" title="Línea mínima" />
+    <input id="lineMax" type="number" placeholder="Línea ≤" style="width:76px" title="Línea máxima" />
+    <input id="requestFilter" type="search" placeholder="Request ID" style="min-width:96px;max-width:140px" title="Filtrar por request-id (correlación HTTP)" />
+    <label class="chk" title="Solo la última ejecución"><input type="checkbox" id="lastRun" /> último run</label>
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">Vista</span>
+    <select id="viewMode" title="Modo de visualización">
+      <option value="list">Lista</option>
+      <option value="map">Mapa</option>
+      <option value="waterfall">Waterfall</option>
+    </select>
+    <select id="pageLimit" title="Máximo de entradas renderizadas (las más recientes)">
+      <option value="300">300</option>
+      <option value="500">500</option>
+      <option value="1000">1000</option>
+      <option value="0">Todas</option>
+    </select>
+    <select id="timeMode" title="Formato de fecha/hora">
+      <option value="time">Hora</option>
+      <option value="datetime">Fecha + hora</option>
+      <option value="relative">Relativo al inicio</option>
+      <option value="delta">Delta anterior</option>
+    </select>
+    <label class="chk" title="Colapsar logs idénticos consecutivos con contador ×N"><input type="checkbox" id="dedupe" checked /> dedupe</label>
+    <label class="chk"><input type="checkbox" id="tree" checked /> árbol</label>
+    <label class="chk"><input type="checkbox" id="stacks" /> stacks</label>
+    <label class="chk"><input type="checkbox" id="group" /> agrupar</label>
+  </div>
+  <div class="tb-group">
+    <button id="exportBtn" class="secondary" title="Exportar JSON/CSV">Exportar</button>
+    <button id="resetFilters" class="secondary" title="Quitar todos los filtros">Quitar filtros</button>
+    <button id="compareRunsBtn" class="secondary" title="Comparar la última ejecución con la anterior">Comparar runs</button>
+    <button id="exportBundleBtn" class="secondary" title="Exportar bundle de la sesión (HTML/JSON)">Bundle</button>
+    <button id="replayBtn" class="secondary" title="Reproducir las entradas filtradas paso a paso">Replay</button>
+    <button id="clear" class="secondary" title="Vaciar logs">Limpiar</button>
+    <span class="count" id="count"></span>
+  </div>
+</nav>
 <div id="breadcrumb"></div>
 <div id="compareBar"><span id="compareText"></span><button id="compareBtn">Comparar seleccionados</button><button id="compareClear" class="secondary">Quitar selección</button></div>
 <div id="help" class="help" style="display:none">
-  <b>Captura:</b> ejecuta tu app Node en terminal integrada (hook automático vía <code>NODE_OPTIONS</code>) o con
-  <code>console-lens-run -- node app.js</code>. En terminales externas:
-  <code>NODE_OPTIONS="--require &lt;ruta&gt;/hook.cjs" node app.js</code>.
-  Logpoints: <b>MLog: Add Logpoint at Cursor</b>. Coverage: <b>MLog: Toggle File Code Coverage</b>.
-  Datos en <code>~/.console-lens/</code>.
+  <b>Captura rápida:</b> ejecuta tu app en la terminal integrada (hook automático) o con <code>mlog run -- node app.js</code>. En terminales externas: <code>NODE_OPTIONS="--require &lt;ruta&gt;/hook.cjs" node app.js</code>.<br />
+  <b>Logpoints:</b> <kbd>F9</kbd> → <i>Add Conditional Breakpoint</i> → <i>Log Message</i> (<code>x = {x}</code>, <code>trace: …</code>, <code>time-start: db</code> / <code>time-end: db</code>).<br />
+  <b>Atajos:</b> <kbd>Click</kbd> en un archivo abre el código · <kbd>click</kbd> en <code>req</code>/<code>trace</code> filtra la correlación · <kbd>Replay</kbd> reproduce la sesión · <kbd>Bundle</kbd> exporta un informe HTML.
 </div>
 <div id="list"></div>
 <script nonce="${n}">
@@ -354,7 +440,7 @@ export class LogViewerPanel {
   function renderWaterfall(items) {
     const durOf = (e) => { const d = e.durationMs ?? (e.network && e.network.durationMs) ?? (e.db && e.db.durationMs) ?? (e.request && e.request.durationMs); return typeof d === 'number' ? d : null; };
     const list2 = items.filter((e) => (e.category === 'network' || e.category === 'db' || e.category === 'request') && durOf(e) !== null).sort((a, b) => a.ts - b.ts).slice(-400);
-    if (!list2.length) { list.insertAdjacentHTML('beforeend', '<div class="empty">Sin entradas de red/DB/request con duración para el waterfall.</div>'); return; }
+    if (!list2.length) { list.insertAdjacentHTML('beforeend', '<div class="empty"><div class="empty-icon">≋</div><div class="empty-title">Sin datos para el waterfall</div><div class="empty-sub">Necesitas entradas de red, DB o requests con duración capturada.</div></div>'); return; }
     const max = Math.max(1, ...list2.map(durOf));
     const head = document.createElement('div'); head.className = 'map-head';
     head.innerHTML = '<span></span><span>Waterfall red / DB / requests (' + list2.length + ', máx ' + max.toFixed(1) + 'ms)</span><span class="num">ms</span>';
@@ -525,11 +611,16 @@ export class LogViewerPanel {
   function addNetDetails(main, e) {
     const n = e.network || {};
     if (!n.method && !n.url && !n.error) return;
-    const det = document.createElement('details'); det.className = 'json-box net-box'; det.open = true;
+    const det = document.createElement('details'); det.className = 'json-box net-box'; det.open = false;
     const sum = document.createElement('summary');
     const proto = n.protocol ? String(n.protocol).toUpperCase() + ' ' : '';
     sum.textContent = '📡 Endpoint: ' + proto + (n.method || 'HTTP') + ' ' + (n.url || '') + (n.error ? ' ERROR' : n.status != null ? ' ' + n.status : '') + (n.durationMs != null ? ' ' + n.durationMs + 'ms' : '');
+    const actions = document.createElement('div'); actions.className = 'net-actions'; actions.style.cssText = 'display:flex;gap:6px;margin:6px 0 2px;';
+    const curlBtn = document.createElement('button'); curlBtn.className = 'copy-btn secondary'; curlBtn.textContent = 'Copiar cURL'; curlBtn.title = 'Copiar esta petición como comando cURL';
+    curlBtn.addEventListener('click', (ev) => { ev.stopPropagation(); vscode.postMessage({ type: 'copyCurl', ts: e.ts }); curlBtn.textContent = 'cURL copiado ✓'; setTimeout(() => { curlBtn.textContent = 'Copiar cURL'; }, 1200); });
+    actions.appendChild(curlBtn);
     det.appendChild(sum);
+    det.appendChild(actions);
     const add = (label, val, langHint) => {
       if (val === undefined || val === null || val === '') return;
       const b = bodyPretty(val); if (!b) return;
@@ -550,9 +641,11 @@ export class LogViewerPanel {
     row.dataset.ts = tsList.join(',');
     const color = hlColor(e);
     const recent = (Date.now() - (e._lastTs || e.ts)) <= state.recentWindowMs;
-    const isPlainLog = e.kind !== 'error' && e.level !== 'error' && e.level !== 'warn';
+    const isErr = e.kind === 'error' || e.level === 'error';
+    const isPlainLog = !isErr && e.level !== 'warn';
     const focused = state.focusTs && tsList.map(String).includes(String(state.focusTs));
-    row.className = 'row' + (color ? ' hl' : '') + (recent && isPlainLog ? ' recent-log' : '') + (!recent && state.dimOldLogs ? ' old' : '') + (focused ? ' focus-row' : '');
+    const sev = isErr ? 'sev-error' : e.level === 'warn' ? 'sev-warn' : e.category === 'network' ? 'sev-network' : e.category === 'db' ? 'sev-db' : e.category === 'graphql' ? 'sev-graphql' : e.category === 'request' ? 'sev-request' : 'sev-log';
+    row.className = 'row ' + sev + (e.logpoint ? ' cat-logpoint' : '') + (color ? ' hl' : '') + (recent && isPlainLog ? ' recent-log' : '') + (!recent && state.dimOldLogs ? ' old' : '') + (focused ? ' focus-row' : '');
     if (color) row.style.setProperty('--hl-color', color);
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'sel'; cb.title = 'Seleccionar para diff';
     cb.checked = state.selected.has(e.ts + '|' + (e.file || '') + '|' + (e.line || '') + '|' + (e.text || ''));
@@ -562,7 +655,9 @@ export class LogViewerPanel {
       e.__selected = cb.checked; updateCompareBar();
     });
     const time = document.createElement('div'); time.className = 'time'; time.textContent = fmtTime(e.ts, oldest, prev);
-    const lvl = document.createElement('div'); lvl.className = 'lvl ' + esc(e.level); lvl.textContent = (e.logpoint ? e.logpoint.type + 'pt' : (e.category === 'network' ? '📡 net' : e.category === 'request' ? 'http' : e.level)) + ((e._count || 1) > 1 ? ' ×' + e._count : ''); if ((e._count || 1) > 1) lvl.title = 'Repetido ' + e._count + ' veces (última: ' + fmtTime(e._lastTs) + ')';
+    const lvl = document.createElement('div'); lvl.className = 'lvl ' + esc(e.level);
+    const catText = e.logpoint ? e.logpoint.type + 'pt' : e.category === 'network' ? '📡 net' : e.category === 'request' ? 'HTTP' : e.category === 'db' ? ((e.db && e.db.db) ? String(e.db.db).toUpperCase().slice(0, 8) : 'DB') : e.category === 'graphql' ? 'GQL' : e.category === 'grpc' ? 'gRPC' : e.category === 'performance' ? 'PERF' : e.level;
+    lvl.textContent = catText + ((e._count || 1) > 1 ? ' ×' + e._count : ''); if ((e._count || 1) > 1) lvl.title = 'Repetido ' + e._count + ' veces (última: ' + fmtTime(e._lastTs) + ')';
     const main = document.createElement('div'); main.className = 'main';
     const text = document.createElement('div'); text.className = 'text'; text.textContent = e.text || e.message || '';
     main.appendChild(text);
@@ -585,10 +680,24 @@ export class LogViewerPanel {
       det.appendChild(sum);
       const pre = document.createElement('pre'); pre.className = 'stack'; pre.textContent = e.componentStack; det.appendChild(pre); main.appendChild(det);
     }
+    if (e.screenshotUri) {
+      const det = document.createElement('details'); det.className = 'json-box';
+      const sum = document.createElement('summary'); sum.textContent = '📸 Screenshot del error';
+      det.appendChild(sum);
+      const img = document.createElement('img'); img.src = e.screenshotUri; img.style.maxWidth = '100%'; img.style.maxHeight = '360px'; img.style.borderRadius = '4px'; img.alt = 'screenshot';
+      det.appendChild(img); main.appendChild(det);
+    }
     if (e.snapshot) {
       const det = document.createElement('details'); det.className = 'json-box';
-      const sum = document.createElement('summary'); sum.textContent = 'Snapshot DOM (HTML)';
+      const sum = document.createElement('summary'); sum.textContent = 'Snapshot DOM (render + HTML)';
       det.appendChild(sum);
+      try {
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', '');
+        frame.style.width = '100%'; frame.style.height = '220px'; frame.style.border = '1px solid var(--vscode-panel-border, #4444)'; frame.style.background = '#fff'; frame.style.borderRadius = '3px';
+        frame.srcdoc = e.snapshot;
+        det.appendChild(frame);
+      } catch (err) {}
       const pre = document.createElement('pre'); pre.className = 'json-pretty'; pre.style.whiteSpace = 'pre-wrap'; pre.textContent = e.snapshot; det.appendChild(pre); main.appendChild(det);
     }
     if (e.file) {
@@ -619,6 +728,14 @@ export class LogViewerPanel {
       copyBtn.title = 'Copiar el texto de esta entrada al portapapeles';
       copyBtn.addEventListener('click', (ev) => { ev.stopPropagation(); vscode.postMessage({ type: 'copy', text: e.text || e.message || '' }); copyBtn.textContent = 'Copiado ✓'; setTimeout(() => { copyBtn.textContent = 'Copiar valor'; }, 1200); });
       meta.appendChild(copyBtn);
+      if (e.category === 'network' || e.network) {
+        const curlBtn = document.createElement('button');
+        curlBtn.className = 'copy-btn secondary';
+        curlBtn.textContent = 'cURL';
+        curlBtn.title = 'Copiar esta petición como comando cURL';
+        curlBtn.addEventListener('click', (ev) => { ev.stopPropagation(); vscode.postMessage({ type: 'copyCurl', ts: e.ts }); curlBtn.textContent = '✓'; setTimeout(() => { curlBtn.textContent = 'cURL'; }, 1200); });
+        meta.appendChild(curlBtn);
+      }
       const pj = prettyJson(e);
       if (pj) {
         const copyJsonBtn = document.createElement('button');
@@ -640,6 +757,15 @@ export class LogViewerPanel {
     if (filterTimer) return;
     filterTimer = setTimeout(function () { filterTimer = null; render(); }, 120);
   }
+  function updateLivePill() {
+    const pill = $('livePill');
+    if (!pill) return;
+    const latest = state.entries.length ? state.entries[state.entries.length - 1].ts : 0;
+    const on = Date.now() - latest < 12000;
+    pill.className = 'live-pill ' + (on ? 'on' : 'off');
+    pill.textContent = on ? 'en vivo' : 'inactivo';
+    pill.title = latest ? 'Última entrada: ' + new Date(latest).toLocaleTimeString() : 'Sin entradas';
+  }
   function updateCompareBar() {
     const chosen = state.entries.filter((e) => state.selected.has(e.ts + '|' + (e.file || '') + '|' + (e.line || '') + '|' + (e.text || '')));
     const bar = $('compareBar');
@@ -657,7 +783,8 @@ export class LogViewerPanel {
     const totalDeduped = items.length;
     if (state.pageLimit > 0 && items.length > state.pageLimit) items = items.slice(-state.pageLimit);
     $('count').textContent = (state.replayOn ? items.length + '/' + totalFiltered : items.length + ' / ' + state.entries.length) + (items.length < totalDeduped ? ' (' + items.length + ' de ' + totalDeduped + ')' : '') + ' entradas';
-    if (!items.length) { list.innerHTML = '<div class="empty">Sin entradas. Ejecuta tu app Node en una terminal integrada, revisa la Ayuda o ajusta los filtros.</div>'; return; }
+    updateLivePill();
+    if (!items.length) { list.innerHTML = '<div class="empty"><div class="empty-icon">◈</div><div class="empty-title">Sin entradas para mostrar</div><div class="empty-sub">Ejecuta tu app en una terminal integrada (<code>node app.js</code> / <code>npm run dev</code>), usa <code>mlog run -- node app.js</code> o ajusta los filtros.</div></div>'; return; }
     const frag = document.createDocumentFragment();
     if (state.viewMode === 'map') {
       list.innerHTML = ''; renderMap(items); $('count').textContent += ' · ' + new Set(items.map((e) => e.file || '<sin archivo>')).size + ' archivos'; return;

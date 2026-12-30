@@ -5,12 +5,12 @@ try {
     beforeEach(() => {
       try {
         const name = expect.getState().currentTestName;
-        if (name && globalThis.__console_lens_setTest) globalThis.__console_lens_setTest(name);
+        if (name && globalThis.__mlog_setTest) globalThis.__mlog_setTest(name);
       } catch (_) {}
     });
     if (typeof afterEach === 'function') {
       afterEach(() => {
-        try { if (globalThis.__console_lens_setTest) globalThis.__console_lens_setTest(null); } catch (_) {}
+        try { if (globalThis.__mlog_setTest) globalThis.__mlog_setTest(null); } catch (_) {}
       });
     }
   }

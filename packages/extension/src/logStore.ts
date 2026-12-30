@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getConfig } from './config';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -47,7 +48,7 @@ export interface LogEntry {
 }
 
 export function homeDir(): string {
-  return process.env.CONSOLE_LENS_HOME || path.join(os.homedir(), '.console-lens');
+  return process.env.MLOG_HOME || path.join(os.homedir(), '.mlog');
 }
 
 export class LogStore implements vscode.Disposable {
@@ -70,7 +71,7 @@ export class LogStore implements vscode.Disposable {
   }
 
   updateConfig(): void {
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     this.maxEntries = cfg.get<number>('maxEntries', 5000);
   }
 
@@ -80,7 +81,7 @@ export class LogStore implements vscode.Disposable {
 
   start(): void {
     if (this.timer) return;
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     const interval = cfg.get<number>('pollIntervalMs', 600);
     try {
       fs.mkdirSync(this.projectsDir, { recursive: true });
@@ -92,7 +93,7 @@ export class LogStore implements vscode.Disposable {
       this.watcher = fs.watch(this.projectsDir, { persistent: false }, () => {
         if (this.disposed) return;
         if (this.debounceTimer) clearTimeout(this.debounceTimer);
-        this.debounceTimer = setTimeout(() => this.scan(), 80);
+        this.debounceTimer = setTimeout(() => this.scan(), 35);
       });
       this.watcher.on('error', () => {});
     } catch {
@@ -242,7 +243,7 @@ export class LogStore implements vscode.Disposable {
         return folders.some((f) => p === f || p.startsWith(f + path.sep));
       });
     }
-    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const cfg = getConfig();
     const showErrors = cfg.get<boolean>('filter.showErrors', true);
     const onlyLogpoints = cfg.get<boolean>('filter.onlyLogpoints', false);
     const onlyOpenFiles = cfg.get<boolean>('filter.onlyOpenFiles', false);
