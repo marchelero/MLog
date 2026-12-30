@@ -1,0 +1,330 @@
+import * as vscode from 'vscode';
+import * as path from 'path';
+import { LogEntry, LogStore } from './logStore';
+import { loadLogpoints, logpointsForFile } from './logpoints';
+
+function norm(p: string): string {
+  try {
+    return path.normalize(p);
+  } catch {
+    return p;
+  }
+}
+
+function samePath(a: string, b: string): boolean {
+  return norm(a) === norm(b);
+}
+
+function isErrorEntry(e: LogEntry): boolean {
+  return e.kind === 'error' || e.level === 'error';
+}
+
+/** Recent log/info/debug/trace/time entries use the configured "celeste" color; old ones are dimmed. */
+
+function serializedToPlain(v: any): any {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(serializedToPlain);
+  const t = v.t;
+  if (t === 'undefined') return null;
+  if (t === 'number' || t === 'bigint' || t === 'symbol' || t === 'function') return v.v;
+  if (t === 'date' || t === 'regexp') return v.v;
+  if (t === 'buffer') return `<Buffer ${v.bytes} bytes>`;
+  if (t === 'typedarray') return `${v.ctor}(${v.bytes} bytes)`;
+  if (t === 'promise') return 'Promise {}';
+  if (t === 'error') {
+    const o: any = { name: v.name, message: v.message };
+    if (v.stack) o.stack = v.stack;
+    if (v.props) o.props = serializedToPlain(v.props);
+    return o;
+  }
+  if (t === 'array') return (v.items || []).map(serializedToPlain);
+  if (t === 'map') {
+    const o: any = {};
+    (v.entries || []).forEach(([k, val]: any, i: number) => {
+      const kk = typeof k === 'string' ? k : k && typeof k === 'object' && k.v !== undefined ? String(k.v) : String(i);
+      o[kk] = serializedToPlain(val);
+    });
+    return o;
+  }
+  if (t === 'set') return (v.items || []).map(serializedToPlain);
+  if (t === 'object') {
+    const o: any = {};
+    const src = v.props || {};
+    for (const k of Object.keys(src)) o[k] = serializedToPlain(src[k]);
+    return o;
+  }
+  return v;
+}
+
+export function prettyJsonForEntry(e: LogEntry): string {
+  try {
+    let val: any;
+    const args = Array.isArray(e.args) ? e.args : [];
+    if (args.length) {
+      const objish = args.some((a: any) => a && typeof a === 'object' && (a.t === 'object' || a.t === 'array' || a.t === 'map' || a.t === 'set' || a.t === 'error' || a.t === 'date' || a.t === 'regexp' || a.t === 'buffer' || a.t === 'typedarray' || a.t === 'promise' || a.t === 'bigint' || a.t === 'symbol' || a.t === 'function'));
+      if (objish) {
+        const objs = args
+          .filter((a: any) => a && typeof a === 'object' && (a.t === 'object' || a.t === 'array' || a.t === 'map' || a.t === 'set' || a.t === 'error' || a.t === 'date' || a.t === 'regexp' || a.t === 'buffer' || a.t === 'typedarray' || a.t === 'promise' || a.t === 'bigint' || a.t === 'symbol' || a.t === 'function'))
+          .map(serializedToPlain);
+        val = objs.length === 1 ? objs[0] : objs;
+      }
+    }
+    if (val === undefined) {
+      const t = String(e.text ?? e.message ?? '').trim();
+      if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+        try {
+          val = JSON.parse(t);
+        } catch {
+          val = undefined;
+        }
+      }
+    }
+    if (val === undefined || val === null) return '';
+    const out = JSON.stringify(val, null, 2);
+    if (!out) return '';
+    return out.length > 20000 ? out.slice(0, 20000) + '\n… [truncado]' : out;
+  } catch {
+    return '';
+  }
+}
+
+
+function entryColor(e: LogEntry, isRecent: boolean, logColor: string): string {
+  if (!isRecent) {
+    if (isErrorEntry(e)) return '#F14C4C80';
+    if (e.level === 'warn') return '#CCA70080';
+    return '#8B949E80';
+  }
+  if (isErrorEntry(e)) return '#F14C4C';
+  if (e.level === 'warn') return '#CCA700';
+  return logColor;
+}
+
+export class DecorationManager implements vscode.Disposable {
+  private disposables: vscode.Disposable[] = [];
+  private types = new Map<string, vscode.TextEditorDecorationType>();
+  private logpointType: vscode.TextEditorDecorationType | undefined;
+  private logpointColor = '';
+  private store: LogStore;
+  private timer: NodeJS.Timeout;
+
+  constructor(store: LogStore) {
+    this.store = store;
+    this.disposables.push(vscode.window.onDidChangeVisibleTextEditors(() => this.refresh()));
+    this.disposables.push(vscode.workspace.onDidChangeTextDocument(() => this.refresh()));
+    this.disposables.push(vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('consoleLens')) this.refresh();
+    }));
+    this.disposables.push(store.onDidChange(() => this.refresh()));
+    // Old (dimmed) entries fade automatically as time passes.
+    this.timer = setInterval(() => this.refresh(), 15000);
+    if (this.timer && typeof (this.timer as any).unref === 'function') (this.timer as any).unref();
+  }
+
+  private typeFor(key: string, color: string): vscode.TextEditorDecorationType {
+    let t = this.types.get(key);
+    if (!t) {
+      t = vscode.window.createTextEditorDecorationType({
+        after: {
+          color,
+          fontStyle: 'italic',
+          margin: '0 0 0 1.5em'
+        },
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
+      });
+      this.types.set(key, t);
+    }
+    return t;
+  }
+
+  private ensureLogpointType(color: string): vscode.TextEditorDecorationType {
+    if (!this.logpointType || this.logpointColor !== color) {
+      if (this.logpointType) {
+        try {
+          this.logpointType.dispose();
+        } catch {}
+      }
+      this.logpointType = vscode.window.createTextEditorDecorationType({
+        after: {
+          color,
+          fontStyle: 'italic',
+          margin: '0 0 0 1em'
+        },
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
+      });
+      this.logpointColor = color;
+    }
+    return this.logpointType;
+  }
+
+  refresh(): void {
+    const cfg = vscode.workspace.getConfiguration('consoleLens');
+    const enabled = cfg.get<boolean>('showInlineDecorations', true);
+    const maxLen = cfg.get<number>('maxInlineLength', 160);
+    const logColor = cfg.get<string>('logColor', '#4FC3F7') || '#4FC3F7';
+    const recentSeconds = Math.max(5, cfg.get<number>('recentHighlightSeconds', 180));
+    const recentMs = recentSeconds * 1000;
+    const dimOld = cfg.get<boolean>('dimOldLogs', true);
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (!enabled || editor.document.uri.scheme !== 'file') {
+        this.clearEditor(editor);
+        continue;
+      }
+      this.decorateEditor(editor, this.store.workspaceEntries(), maxLen, logColor, recentMs, dimOld);
+    }
+  }
+
+  private clearEditor(editor: vscode.TextEditor): void {
+    for (const t of this.types.values()) editor.setDecorations(t, []);
+    if (this.logpointType) editor.setDecorations(this.logpointType, []);
+  }
+
+  private decorateEditor(
+    editor: vscode.TextEditor,
+    entries: LogEntry[],
+    maxLen: number,
+    logColor: string,
+    recentMs: number,
+    dimOld: boolean
+  ): void {
+    const doc = editor.document;
+    const docPath = doc.uri.fsPath;
+    const byFile = entries.filter((e) => !!e.file && samePath(e.file, docPath));
+    const byLine = new Map<number, LogEntry[]>();
+    for (const e of byFile) {
+      const line = (e.line ?? 0) - 1;
+      if (line < 0 || line >= doc.lineCount) continue;
+      const arr = byLine.get(line);
+      if (arr) arr.push(e);
+      else byLine.set(line, [e]);
+    }
+
+    const now = Date.now();
+    const isRecent = (e: LogEntry) => now - e.ts <= recentMs;
+    const buckets = new Map<string, vscode.DecorationOptions[]>();
+    for (const [line, list] of byLine) {
+      const latest = list[list.length - 1];
+      const lineText = doc.lineAt(line);
+      const endPos = new vscode.Position(line, lineText.text.length);
+      const raw = (latest.text ?? latest.message ?? '').replace(/\s+/g, ' ').trim();
+      let preview = raw.length > maxLen ? raw.slice(0, maxLen - 1) + '…' : raw;
+      if (!preview) preview = latest.kind === 'error' ? 'Error' : `${latest.level}`;
+      if (list.length > 1) preview += ` (+${list.length - 1})`;
+
+      const latestRecent = isRecent(latest);
+      const md = new vscode.MarkdownString();
+      md.isTrusted = true; // required for command links; all interpolated text is escaped below
+      md.supportHtml = true;
+      md.appendMarkdown(`**MLog** · ${list.length} ${list.length === 1 ? 'entrada' : 'entradas'}${latest.sourceMapped ? ' · *source-mapped*' : ''}\n\n`);
+      for (const e of list.slice(-5)) {
+        const time = new Date(e.ts).toLocaleTimeString();
+        const eRecent = isRecent(e);
+        // Hex alpha (#RRGGBBAA) is not always honored in hover HTML; use solid dim color there.
+        const hoverColor = eRecent ? entryColor(e, true, logColor) : isErrorEntry(e) ? '#8B5A5A' : e.level === 'warn' ? '#8A7A4A' : '#8B949E';
+        const pretty = prettyJsonForEntry(e);
+        const eArg = encodeURIComponent(JSON.stringify([e.ts]));
+        const eFileArg = encodeURIComponent(JSON.stringify([e.file || '']));
+        const icon = (cmd: string, arg: string, title: string, codicon: string) =>
+          `<a href="command:${cmd}?${arg}" title="${title}"><span class="codicon ${codicon}"></span></a>`;
+        const actions =
+          ' ' +
+          icon('consoleLens.copyEntryValue', eArg, 'Copiar valor', 'codicon-copy') +
+          (pretty ? ' ' + icon('consoleLens.copyEntryJson', eArg, 'Copiar JSON formateado', 'codicon-json') : '') +
+          ' ' + icon('consoleLens.openViewerAtEntry', eArg, 'Ver esta entrada en el Log Viewer', 'codicon-output') +
+          ' ' + icon('consoleLens.filterViewerByFile', eFileArg, 'Ver solo logs de este archivo', 'codicon-filter') +
+          ' ' + icon('consoleLens.comparePreviousValue', eArg, 'Comparar con el valor anterior', 'codicon-diff');
+        md.appendMarkdown(
+          `- <small><b><span style="color:var(--vscode-editorLightBulb-foreground);">${time}</span></b></small> **${e.level}**: <span style="color:${hoverColor}">${escapeHtml((e.text ?? e.message ?? '').slice(0, 500))}</span>${actions}\n`
+        );
+        if (pretty) {
+          // Fenced json block: compact code font + syntax colors in VS Code hovers.
+          md.appendCodeblock(pretty, 'json');
+        }
+        if (e.stack) {
+          md.appendCodeblock(e.stack.split('\n').slice(0, 6).join('\n'), 'text');
+        }
+      }
+      const copyArg = encodeURIComponent(JSON.stringify([latest.ts]));
+      const fileArg = encodeURIComponent(JSON.stringify([latest.file || '']));
+      const entryArg = encodeURIComponent(JSON.stringify([latest.ts]));
+      const latestPretty = prettyJsonForEntry(latest);
+      md.appendMarkdown(
+        `\n[Copiar valor](command:consoleLens.copyEntryValue?${copyArg})` +
+          (latestPretty ? ` · [Copiar JSON](command:consoleLens.copyEntryJson?${copyArg})` : '') +
+          ` · [Ver logs de este archivo](command:consoleLens.filterViewerByFile?${fileArg}) · [Ver esta entrada en el viewer](command:consoleLens.openViewerAtEntry?${entryArg})\n`
+      );
+
+      const isError = isErrorEntry(latest);
+      const color = entryColor(latest, latestRecent, logColor);
+      const showDim = !latestRecent && dimOld;
+      // When dimOldLogs is false, old entries keep the normal recent color instead of fading.
+      const finalColor = !latestRecent && !dimOld ? entryColor(latest, true, logColor) : color;
+      const key = `${isError ? 'error' : latest.level}|${finalColor}`;
+      this.typeFor(key, finalColor);
+      const opts: vscode.DecorationOptions = {
+        range: new vscode.Range(endPos, endPos),
+        hoverMessage: md,
+        renderOptions: {
+          after: {
+            contentText: `  ◀ ${preview}`,
+            color: finalColor,
+            fontStyle: showDim ? 'italic' : 'italic'
+          }
+        }
+      };
+      const arr = buckets.get(key);
+      if (arr) arr.push(opts);
+      else buckets.set(key, [opts]);
+    }
+
+    for (const [key, t] of this.types) {
+      editor.setDecorations(t, buckets.get(key) ?? []);
+    }
+
+    // Logpoint markers (also "logs": celeste)
+    const lpType = this.ensureLogpointType(logColor);
+    const lpOpts: vscode.DecorationOptions[] = [];
+    for (const lp of logpointsForFile(loadLogpoints(), docPath)) {
+      const line = lp.line - 1;
+      if (line < 0 || line >= doc.lineCount) continue;
+      const end = new vscode.Position(line, doc.lineAt(line).text.length);
+      const lpMd = new vscode.MarkdownString();
+      lpMd.isTrusted = true;
+      lpMd.appendMarkdown(`**MLog** ${lp.type}point: \`${escapeMd(lp.expr)}\`${lp.condition ? ' **if** `' + escapeMd(lp.condition) + '`' : ''}${lp.label ? ' — ' + escapeMd(lp.label) : ''}\n\n`);
+      const lpArg = encodeURIComponent(JSON.stringify([lp.id]));
+      lpMd.appendMarkdown(`[Editar](command:consoleLens.editLogpoint?${lpArg}) · [Eliminar](command:consoleLens.removeLogpointById?${lpArg})`);
+      lpOpts.push({
+        range: new vscode.Range(end, end),
+        hoverMessage: lpMd,
+        renderOptions: {
+          after: {
+            contentText: `  ◇ ${lp.type}point: ${lp.expr}${lp.condition ? ' if ' + lp.condition : ''}`,
+            color: logColor,
+            fontStyle: 'italic'
+          }
+        }
+      });
+    }
+    editor.setDecorations(lpType, lpOpts);
+  }
+
+  dispose(): void {
+    clearInterval(this.timer);
+    for (const d of this.disposables) d.dispose();
+    for (const t of this.types.values()) t.dispose();
+    this.types.clear();
+    if (this.logpointType) {
+      try {
+        this.logpointType.dispose();
+      } catch {}
+    }
+  }
+}
+
+function escapeMd(s: string): string {
+  return s.replace(/[`*_\[\]<>]/g, '\\$&').replace(/\r?\n/g, ' ');
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}

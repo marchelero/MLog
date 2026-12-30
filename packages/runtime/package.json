@@ -1,0 +1,14 @@
+{
+  "name": "console-lens-runtime",
+  "version": "0.1.0",
+  "description": "MLog runtime hook: intercepts console.* and writes JSONL logs.",
+  "license": "MIT",
+  "bin": {
+    "console-lens": "./cli.cjs",
+    "console-lens-run": "./cli.cjs"
+  },
+  "files": [
+    "hook.cjs",
+    "cli.cjs"
+  ]
+}

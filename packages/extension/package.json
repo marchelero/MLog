@@ -1,0 +1,620 @@
+{
+  "name": "mlog",
+  "displayName": "MLog",
+  "description": "MLog: runtime logs and errors inline in your editor. Clean-room alternative to Console Ninja.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "console",
+    "logs",
+    "runtime",
+    "debug",
+    "node"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "consoleLens.statusMenu",
+        "title": "MLog: Status & Actions"
+      },
+      {
+        "command": "consoleLens.openViewer",
+        "title": "MLog: Open Log Viewer"
+      },
+      {
+        "command": "consoleLens.clearLogs",
+        "title": "MLog: Clear Logs"
+      },
+      {
+        "command": "consoleLens.toggleInline",
+        "title": "MLog: Toggle Inline Decorations"
+      },
+      {
+        "command": "consoleLens.toggleTerminalHook",
+        "title": "MLog: Toggle Terminal Hook"
+      },
+      {
+        "command": "consoleLens.runCurrentFile",
+        "title": "MLog: Run Current File"
+      },
+      {
+        "command": "consoleLens.installHook",
+        "title": "MLog: Show Terminal Hook Instructions"
+      },
+      {
+        "command": "consoleLens.addLogpoint",
+        "title": "MLog: Add Logpoint at Cursor"
+      },
+      {
+        "command": "consoleLens.removeLogpoint",
+        "title": "MLog: Remove Logpoint"
+      },
+      {
+        "command": "consoleLens.listLogpoints",
+        "title": "MLog: List Logpoints"
+      },
+      {
+        "command": "consoleLens.goToLatestError",
+        "title": "MLog: Go to Latest Error Source"
+      },
+      {
+        "command": "consoleLens.copyLineValue",
+        "title": "MLog: Copy Line Log Value"
+      },
+      {
+        "command": "consoleLens.searchLogs",
+        "title": "MLog: Search Logs"
+      },
+      {
+        "command": "consoleLens.toggleAutoScroll",
+        "title": "MLog: Toggle Log Viewer AutoScroll"
+      },
+      {
+        "command": "consoleLens.toggleNetworkLogging",
+        "title": "MLog: Toggle Network Request Logging"
+      },
+      {
+        "command": "consoleLens.showOutput",
+        "title": "MLog: Show Logs in Output Panel"
+      },
+      {
+        "command": "consoleLens.toggleCoverage",
+        "title": "MLog: Toggle Coverage Collection"
+      },
+      {
+        "command": "consoleLens.toggleFileCoverage",
+        "title": "MLog: Toggle File Code Coverage"
+      },
+      {
+        "command": "consoleLens.toggleUncovered",
+        "title": "MLog: Toggle Uncovered Code Regions"
+      },
+      {
+        "command": "consoleLens.clearCoverage",
+        "title": "MLog: Clear Coverage"
+      },
+      {
+        "command": "consoleLens.toggleLogHighlight",
+        "title": "MLog: Toggle Log Highlight at Cursor"
+      },
+      {
+        "command": "consoleLens.clearLogHighlights",
+        "title": "MLog: Clear All Log Highlights"
+      },
+      {
+        "command": "consoleLens.toggleAutoShowOutput",
+        "title": "MLog: Toggle Auto Show Output Panel"
+      },
+      {
+        "command": "consoleLens.installCli",
+        "title": "MLog: Install CLI in PATH"
+      },
+      {
+        "command": "consoleLens.configureCodeRunner",
+        "title": "MLog: Configure Code Runner (run in terminal)"
+      },
+      {
+        "command": "consoleLens.addAutoLog",
+        "title": "MLog: Add Auto-Log to Function"
+      },
+      {
+        "command": "consoleLens.removeAutoLog",
+        "title": "MLog: Remove Auto-Log from Function"
+      },
+      {
+        "command": "consoleLens.editLogpoint",
+        "title": "MLog: Edit Logpoint"
+      },
+      {
+        "command": "consoleLens.removeLogpointById",
+        "title": "MLog: Remove Logpoint by Id"
+      },
+      {
+        "command": "consoleLens.toggleLogpoints",
+        "title": "MLog: Toggle Logpoints"
+      },
+      {
+        "command": "consoleLens.copyEntryValue",
+        "title": "MLog: Copy Entry Value"
+      },
+      {
+        "command": "consoleLens.filterViewerByFile",
+        "title": "MLog: Filter Viewer by File"
+      },
+      {
+        "command": "consoleLens.openViewerAtEntry",
+        "title": "MLog: Open Entry in Viewer"
+      },
+      {
+        "command": "consoleLens.exportLogs",
+        "title": "MLog: Export Logs (JSON/CSV)"
+      },
+      {
+        "command": "consoleLens.copyShareSummary",
+        "title": "MLog: Copy Session Summary"
+      },
+      {
+        "command": "consoleLens.showDiagnostics",
+        "title": "MLog: Show Diagnostics"
+      },
+      {
+        "command": "consoleLens.openBrowserDebug",
+        "title": "MLog: Open Chrome with CDP"
+      },
+      {
+        "command": "consoleLens.syncVscodeBreakpoints",
+        "title": "MLog: Sync VS Code Breakpoints as Logpoints"
+      },
+      {
+        "command": "consoleLens.copyEntryJson",
+        "title": "MLog: Copy Entry JSON"
+      },
+      {
+        "command": "consoleLens.compareRuns",
+        "title": "MLog: Compare Last Two Runs"
+      },
+      {
+        "command": "consoleLens.exportBundle",
+        "title": "MLog: Export Session Bundle (JSON/HTML)"
+      },
+      {
+        "command": "consoleLens.exportHar",
+        "title": "MLog: Export Network as HAR"
+      },
+      {
+        "command": "consoleLens.comparePreviousValue",
+        "title": "MLog: Compare With Previous Value"
+      },
+      {
+        "command": "consoleLens.selectProject",
+        "title": "MLog: Select Project"
+      },
+      {
+        "command": "consoleLens.clearAllLogs",
+        "title": "MLog: Clear All Logs (All Projects)"
+      },
+      {
+        "command": "consoleLens.suggestLogpoints",
+        "title": "MLog: Suggest Logpoints (predictive)"
+      },
+      {
+        "command": "consoleLens.errorSummary",
+        "title": "MLog: Error Summary (semantic groups)"
+      },
+      {
+        "command": "consoleLens.cdpStatus",
+        "title": "MLog: Browser CDP Status"
+      }
+    ],
+    "configuration": {
+      "title": "MLog",
+      "properties": {
+        "consoleLens.showInlineDecorations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show captured logs inline at the end of each console.* line."
+        },
+        "consoleLens.autoInjectTerminalEnv": {
+          "type": "boolean",
+          "default": true,
+          "description": "Inject NODE_OPTIONS=--require hook.cjs and CONSOLE_LENS=1 into integrated terminals so Node apps are captured automatically."
+        },
+        "consoleLens.maxInlineLength": {
+          "type": "number",
+          "default": 160,
+          "minimum": 20,
+          "maximum": 2000,
+          "description": "Maximum characters shown inline per console call."
+        },
+        "consoleLens.maxEntries": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 100,
+          "maximum": 100000,
+          "description": "Maximum number of log entries kept in memory."
+        },
+        "consoleLens.pollIntervalMs": {
+          "type": "number",
+          "default": 600,
+          "minimum": 200,
+          "maximum": 10000,
+          "description": "How often to poll log files for new entries."
+        },
+        "consoleLens.captureNetwork": {
+          "type": "boolean",
+          "default": true,
+          "description": "Capture HTTP/HTTPS/fetch requests made by Node processes started with the hook."
+        },
+        "consoleLens.viewerAutoScroll": {
+          "type": "boolean",
+          "default": true,
+          "description": "Auto-scroll the Log Viewer to newest entries."
+        },
+        "consoleLens.coverageEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Collect V8 code coverage via NODE_V8_COVERAGE in integrated terminals."
+        },
+        "consoleLens.showFileCoverage": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show coverage gutter markers (covered/partial/uncovered/error) in editors."
+        },
+        "consoleLens.highlightUncovered": {
+          "type": "boolean",
+          "default": false,
+          "description": "Highlight uncovered code regions with a subtle background."
+        },
+        "consoleLens.installBinToPath": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add ~/.console-lens/bin to PATH in integrated terminals."
+        },
+        "consoleLens.autoShowOutput": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically show the MLog output channel when new entries arrive."
+        },
+        "consoleLens.filter.showErrors": {
+          "type": "boolean",
+          "default": true,
+          "description": "Display captured errors in all MLog views."
+        },
+        "consoleLens.filter.onlyLogpoints": {
+          "type": "boolean",
+          "default": false,
+          "description": "Display only logpoints (plus errors) in MLog views."
+        },
+        "consoleLens.filter.onlyOpenFiles": {
+          "type": "boolean",
+          "default": false,
+          "description": "Display only logs from files currently open in the editor."
+        },
+        "consoleLens.filter.showExternalFiles": {
+          "type": "boolean",
+          "default": false,
+          "description": "Mostrar logs capturados de archivos fuera del proyecto (ej. CLIs globales como ng, npm, npx)."
+        },
+        "consoleLens.filter.showNodeModules": {
+          "type": "boolean",
+          "default": false,
+          "description": "Mostrar logs capturados desde node_modules dentro del proyecto."
+        },
+        "consoleLens.ignoreFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Regex de rutas de archivo a ignorar al capturar (ej: \"\\.spec\\.ts$\")."
+        },
+        "consoleLens.ignoreLevels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Niveles de console a ignorar (ej: [\"debug\",\"trace\"])."
+        },
+        "consoleLens.maxTextLength": {
+          "type": "number",
+          "default": 60000,
+          "minimum": 1000,
+          "maximum": 1000000,
+          "description": "Máximo de caracteres por texto de entrada."
+        },
+        "consoleLens.maxStringLength": {
+          "type": "number",
+          "default": 10000,
+          "minimum": 256,
+          "maximum": 200000,
+          "description": "Máximo de caracteres por string serializado."
+        },
+        "consoleLens.maxLogMB": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 2048,
+          "description": "Rotar el archivo JSONL cuando supere este tamaño (MB)."
+        },
+        "consoleLens.logpointsEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Activar logpoints/tracepoints/timepoints vía inspector de Node y CDP."
+        },
+        "consoleLens.cdpAutoDetect": {
+          "type": "boolean",
+          "default": true,
+          "description": "Detectar automáticamente Chrome/Edge con remote debugging para capturar consola y red del navegador (CDP)."
+        },
+        "consoleLens.cdpPort": {
+          "type": "number",
+          "default": 9222,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Puerto de Chrome DevTools Protocol (--remote-debugging-port)."
+        },
+        "consoleLens.browserBindHost": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "description": "Host donde escucha el colector HTTP del navegador (0.0.0.0 para Docker)."
+        },
+        "consoleLens.browserPublicHost": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "description": "Host que se escribe en browser.json para que el navegador/Docker se conecte (ej: host.docker.internal)."
+        },
+        "consoleLens.allowedHosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Hosts permitidos para CORS del colector del navegador (vacío = *)."
+        },
+        "consoleLens.autoLogReturns": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reservado: incluir logs de retorno en auto-log (experimental)."
+        },
+        "vscodeBreakpointsAsLogpoints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Sync VS Code breakpoints with a Log Message (F9 > Add Conditional Breakpoint > Log Message) into MLog logpoints. Plain breakpoints log \"breakpoint\"."
+        },
+        "svelteInspect": {
+          "type": "boolean",
+          "default": true,
+          "description": "Transform Svelte 5 $inspect(...) calls in the Vite plugin so their values are captured by MLog."
+        },
+        "logColor": {
+          "type": "string",
+          "default": "#4FC3F7",
+          "description": "Color (celeste) for recent logs inline and in the Log Viewer. Any CSS color / hex."
+        },
+        "recentHighlightSeconds": {
+          "type": "number",
+          "default": 180,
+          "minimum": 5,
+          "maximum": 86400,
+          "description": "Logs newer than this many seconds are shown in the logColor (celeste); older ones are dimmed."
+        },
+        "dimOldLogs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Dim logs older than recentHighlightSeconds. Disable to keep all logs in the logColor."
+        },
+        "redact": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mask secrets (passwords, tokens, Authorization, cookies, emails) before writing logs."
+        },
+        "redactEmails": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mask email addresses in captured logs (requires redact)."
+        },
+        "sampleRate": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Fraction of non-error logs to capture (1 = all, 0.1 = 10%)."
+        },
+        "maxPerSecond": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Maximum non-error logs per second per process (0 = unlimited)."
+        },
+        "requestCorrelation": {
+          "type": "boolean",
+          "default": true,
+          "description": "Correlate logs/network by HTTP request (x-request-id) and add a request summary entry."
+        },
+        "alertRules": {
+          "type": "array",
+          "default": [],
+          "description": "Regex alert rules on new log entries: [{name, pattern, level?, notify?, enabled?}]",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "level": {
+                "type": "string"
+              },
+              "notify": {
+                "type": "boolean"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pattern"
+            ]
+          }
+        },
+        "dedupeRepeated": {
+          "type": "boolean",
+          "default": true,
+          "description": "Collapse consecutive identical logs in the Log Viewer with a ×N counter."
+        },
+        "retentionDays": {
+          "type": "number",
+          "default": 7,
+          "minimum": 0,
+          "description": "Delete log files older than N days on activation (0 = keep forever)."
+        },
+        "captureDb": {
+          "type": "boolean",
+          "default": true,
+          "description": "Capture SQL queries from pg, mysql2, better-sqlite3 and sqlite3."
+        }
+      }
+    },
+    "languageModelTools": [
+      {
+        "name": "consoleLens_runtimeErrors",
+        "displayName": "MLog Runtime Errors",
+        "description": "Get runtime errors captured by MLog for the workspace",
+        "icon": "$(error)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "Optional file path filter"
+            },
+            "limit": {
+              "type": "number",
+              "description": "Max errors (default 10)"
+            }
+          }
+        }
+      },
+      {
+        "name": "consoleLens_runtimeLogs",
+        "displayName": "MLog Runtime Logs",
+        "description": "Get runtime console logs captured by MLog",
+        "icon": "$(console)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "level": {
+              "type": "string"
+            },
+            "search": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      {
+        "name": "consoleLens_runtimeLogsByLocation",
+        "displayName": "MLog Runtime Logs By Location",
+        "description": "Get runtime logs for a file and optional line",
+        "icon": "$(location)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "line": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "file"
+          ]
+        }
+      },
+      {
+        "name": "consoleLens_runtimeLogsAndErrors",
+        "displayName": "MLog Runtime Logs And Errors",
+        "description": "Get all runtime logs and errors captured by MLog",
+        "icon": "$(list-unordered)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "search": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      {
+        "name": "consoleLens_runtimeErrorByLocation",
+        "displayName": "MLog Runtime Error By Location",
+        "description": "Get runtime errors for a file and optional line",
+        "icon": "$(error)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "line": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "file"
+          ]
+        }
+      },
+      {
+        "name": "consoleLens_runtimeErrorById",
+        "displayName": "MLog Runtime Error By Id",
+        "description": "Get a runtime error by timestamp id or the latest error",
+        "icon": "$(bug)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "chatParticipants": [
+      {
+        "id": "mlog.chat",
+        "name": "mlog",
+        "description": "Consulta logs y errores de runtime capturados por MLog",
+        "isSticky": true
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node ../../scripts/build.mjs"
+  }
+}

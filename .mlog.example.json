@@ -1,0 +1,13 @@
+{
+  "redact": true,
+  "redactEmails": true,
+  "redactPatterns": [{ "regex": "sk-[A-Za-z0-9]{16,}", "flags": "g", "replacement": "[API_KEY]" }],
+  "redactKeys": ["dni", "tarjeta"],
+  "ignoreFiles": ["node_modules", "vendor"],
+  "ignoreLevels": ["debug"],
+  "sampleRate": 1,
+  "maxPerSecond": 200,
+  "captureDb": true,
+  "retentionDays": 7,
+  "alertRules": [{ "pattern": "Unhandled|ECONNREFUSED", "level": "error" }]
+}

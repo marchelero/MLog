@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+tools/node_modules/
+
+# Build outputs / packaged VSIX
+dist/
+*.vsix
+out/
+
+# Local logs / runtime data
+logs/
+*.log
+
+# Reverse-engineering evidence (decompiled third-party bundles — not redistributed)
+evidence/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
